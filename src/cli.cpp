@@ -3,7 +3,6 @@
 #include <cxxopts.hpp>
 
 #include <cstdint>
-#include <iomanip>
 #include <iostream>
 #include <string>
 
@@ -47,6 +46,9 @@ void validate(Config& cfg) {
     throw UsageError("missing --stage (one of: " + stage_list_text() + ")");
   if (!is_stage_name(cfg.stage))
     throw UsageError("unknown stage '" + cfg.stage + "' (one of: " + stage_list_text() + ")");
+  // Whether the variant exists is backend-specific (checked by the driver: UNSUPPORTED)
+  if (!is_valid_variant_name(cfg.variant))
+    throw UsageError("invalid variant name '" + cfg.variant + "' (1..32 characters of a-z, 0-9, _)");
 
   Problem& p = cfg.problem;
   if (p.m == 0 || p.n == 0 || p.k == 0)
@@ -74,7 +76,9 @@ CliResult parse_cli(int argc, char** argv) {
 
   // clang-format off
   options.add_options("Kernel")
-    ("s,stage", "Kernel stage (see --list-stages)", cxxopts::value<std::string>());
+    ("s,stage", "Kernel stage (see --list-stages)", cxxopts::value<std::string>())
+    ("variant", "Kernel variant of the stage (see --list-stages)",
+        cxxopts::value<std::string>()->default_value(def.variant));
 
   options.add_options("Problem")
     ("size", "Sets M = N = K", cxxopts::value<std::size_t>()->default_value("1000"))
@@ -130,6 +134,7 @@ CliResult parse_cli(int argc, char** argv) {
   Config& cfg = res.config;
   try {
     if (r.count("stage")) cfg.stage = r["stage"].as<std::string>();
+    cfg.variant = r["variant"].as<std::string>();
 
     const auto size = r["size"].as<std::size_t>();
     cfg.problem.m = r.count("m") ? r["m"].as<std::size_t>() : size;
@@ -164,11 +169,8 @@ bool handle_common_action(const CliResult& res) {
     case CliAction::version:
       print_build_info(std::cout);
       return true;
-    case CliAction::list_stages:
-      for (const auto& st : stage_names)
-        std::cout << "  " << std::left << std::setw(13) << st.name << st.description << "\n";
-      return true;
     case CliAction::run:
+    case CliAction::list_stages:
     case CliAction::list_devices:
       return false;
   }

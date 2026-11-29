@@ -23,13 +23,13 @@ kernels/                   GemmArgs, parameters, the stages (sycl_stages/, omp_s
 tests/                     GoogleTest tests (-DBENCH_BUILD_TESTS=ON)
 scripts/local/             run on the local PC: sync to the server, pull results
 scripts/server/            run on the server: machine profiles, flows, build, run, campaigns
-docs/                      building.md, json_schema.md
+docs/                      building.md, json_schema.md, variants.md
 ```
 
 ## Running the binary
 
 ```
-gemm_bench -s <stage> [--size N | -m M -n N -k K] [--ld-pad P] [--seed S]
+gemm_bench -s <stage> [--variant V] [--size N | -m M -n N -k K] [--ld-pad P] [--seed S]
            [--warmup W] [--reps R] [--no-verify] [-o result.json] [--label TEXT] [-q]
 gemm_bench --help | --version | --list-stages | --list-devices
 ```
@@ -37,7 +37,7 @@ gemm_bench --help | --version | --list-stages | --list-devices
 Sequence: allocation (one page-aligned arena), parallel initialization, 1 cold + W warmup + R timed
 iterations (`std::chrono::steady_clock`, submit + wait), verification against a host reference,
 JSON to `-o` or stdout. Exit codes: 0 OK, 1 VERIFY_FAIL, 2 usage error, 3 ERROR, 4 UNSUPPORTED.
-Fields: `docs/json_schema.md`. Building single flows by hand and the tests: `docs/building.md`.
+Fields: `docs/json_schema.md`. Kernel variants (`--variant`, default `base` = the apples-to-apples kernels): `docs/variants.md`. Building single flows by hand and the tests: `docs/building.md`.
 
 ## Workflow (local PC ↔ server)
 

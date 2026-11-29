@@ -1,4 +1,4 @@
-# Result JSON (schema version 1)
+# Result JSON (schema version 2)
 
 Every run writes exactly one JSON document (to `--output FILE` or stdout), also when it fails after
 the command line was parsed. Command line errors (exit code 2) produce no JSON.
@@ -10,7 +10,7 @@ Parts that were not reached are `null`. Non-finite numbers (inf, NaN) are writte
 |---|---|---|
 | `OK` | 0 | ran; verified, or verification disabled (`--no-verify`) |
 | `VERIFY_FAIL` | 1 | ran; result does not match the host reference |
-| `UNSUPPORTED` | 4 | the selected stage is not available in this build |
+| `UNSUPPORTED` | 4 | the selected (stage, variant) is not registered in this build |
 | `ERROR` | 3 | any other failure (allocation, SYCL exception, ...); message in `error` |
 
 (Exit code 2: invalid command line, no JSON. Exit code 3 is also returned if the JSON cannot be written.)
@@ -19,12 +19,12 @@ Parts that were not reached are `null`. Non-finite numbers (inf, NaN) are writte
 
 | Field | Content |
 |---|---|
-| `schema_version` | `1` |
+| `schema_version` | `2` (version 1: without `config.variant`, i.e. always the base kernels) |
 | `status`, `error` | see above; `error` is `null` unless `UNSUPPORTED` / `ERROR` |
 | `label` | `--label` text (empty if not given) |
 | `timestamp` | local start time, ISO 8601 with UTC offset |
 | `command_line` | full command line |
-| `config` | `stage`, `m`, `n`, `k`, `lda`, `ldb`, `ldc`, `ld_pad`, `require_alignment`, `seed`, `warmup`, `reps`, `verify` |
+| `config` | `stage`, `variant` (`base` = apples-to-apples kernel, see `docs/variants.md`), `m`, `n`, `k`, `lda`, `ldb`, `ldc`, `ld_pad`, `require_alignment`, `seed`, `warmup`, `reps`, `verify` |
 | `build` | `sycl_impl`, `sycl_targets`, `sycl_extra_flags`, `arch_flags`, `effective_flags`, `cxx_flags`, `build_type`, `compiler` {`path`, `id`, `version`, `version_output`}, `cmake_version`, `git` {`commit`, `describe`, `dirty`}, `build_host` {`hostname`, `cpu`, `logical_cores`, `os`, `arch`}, `params` {`MR`, `NR`, `KC`, `MC`} |
 | `host` | machine running the binary: `hostname`, `cpu_model`, `os`, `online_cpus`, `affinity` {`count`, `list`} |
 | `env` | relevant environment variables (`OMP_*`, `GOMP_*`, `KMP_*`, `ACPP_*`, `HIPSYCL_*`, `POCL_*`, `SYCL_*`, `ONEAPI_*`, `UR_*`, `OCL_ICD*`, `TBB_*`, `LD_LIBRARY_PATH`, `LD_PRELOAD`) |
@@ -40,13 +40,13 @@ All times are in seconds.
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "status": "OK",
   "error": null,
   "label": "peak_s1",
   "timestamp": "2026-11-10T09:38:28+0100",
   "command_line": "./gemm_bench -s naive --size 1000 --label peak_s1 -o r.json",
-  "config": { "stage": "naive", "m": 1000, "n": 1000, "k": 1000, "lda": 1000, "ldb": 1000, "ldc": 1000,
+  "config": { "stage": "naive", "variant": "base", "m": 1000, "n": 1000, "k": 1000, "lda": 1000, "ldb": 1000, "ldc": 1000,
               "ld_pad": 0, "require_alignment": false, "seed": 123, "warmup": 2, "reps": 10, "verify": true },
   "build": { "sycl_impl": "acpp", "sycl_targets": "omp.accelerated", "...": "..." },
   "host": { "hostname": "...", "cpu_model": "...", "os": "...", "online_cpus": 64,

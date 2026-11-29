@@ -17,7 +17,7 @@ enum class CliAction {
   run,           // run the benchmark with the parsed Config
   help,          // print help_text
   version,       // print build info
-  list_stages,   // print stage names
+  list_stages,   // print stages and the variants registered in this build (driver)
   list_devices,  // print visible devices (driver specific)
 };
 
@@ -30,8 +30,8 @@ struct CliResult {
 // Parses and validates argv. Throws UsageError on invalid input.
 CliResult parse_cli(int argc, char** argv);
 
-// Handles help / version / list_stages (printed to stdout).
-// Returns false for run and list_devices, which the driver handles.
+// Handles help / version (printed to stdout).
+// Returns false for run, list_stages and list_devices, which the driver handles.
 bool handle_common_action(const CliResult& res);
 
 // Exit codes

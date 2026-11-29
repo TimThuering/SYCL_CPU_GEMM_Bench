@@ -32,17 +32,28 @@ TEST(Queue, IsCpuDevice) {
 }
 
 TEST(StageTable, AllStagesRegistered) {
-  for (const auto& s : bench::stage_names) EXPECT_NE(bench::find_stage(s.name), nullptr) << s.name;
+  for (const auto& s : bench::stage_names) EXPECT_NE(bench::find_stage(s.name, bench::base_variant), nullptr) << s.name;
+}
+
+// Every non-base variant: valid name, known stage, description of the change
+TEST(StageTable, VariantsAreDocumented) {
+  for (const auto& r : bench::registered_stages()) {
+    EXPECT_TRUE(bench::is_stage_name(r.stage)) << r.stage;
+    EXPECT_TRUE(bench::is_valid_variant_name(r.variant)) << r.stage << " / " << r.variant;
+    if (r.variant != bench::base_variant) {
+      EXPECT_FALSE(r.description.empty()) << r.stage << " / " << r.variant;
+    }
+  }
 }
 
 class SyclStageTest : public testing::TestWithParam<Param> {};
 
 TEST_P(SyclStageTest, MatchesReference) {
-  const auto& [name, shape] = GetParam();
-  const bench::SyclStage* stage = bench::find_stage(name);
+  const auto& [key, shape] = GetParam();
+  const bench::SyclStage* stage = bench::find_stage(key.stage, key.variant);
   ASSERT_NE(stage, nullptr);
 
-  const bench::Config cfg = make_config(name, shape);
+  const bench::Config cfg = make_config(key, shape);
   sycl::queue& q = test_queue();
   bench::Arena arena(q, cfg.problem, stage->workspace_bytes(cfg.problem));
   arena.initialize(cfg.seed);
@@ -64,7 +75,7 @@ TEST_P(SyclStageTest, MatchesReference) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Stages, SyclStageTest,
-                         testing::Combine(testing::ValuesIn(stage_list()), testing::ValuesIn(shapes())),
+                         testing::Combine(testing::ValuesIn(stage_keys(bench::registered_stages())), testing::ValuesIn(shapes())),
                          param_name);
 
 } // namespace

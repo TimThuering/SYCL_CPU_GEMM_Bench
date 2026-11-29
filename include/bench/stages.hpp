@@ -1,8 +1,17 @@
 #pragma once
-// Names of the selectable kernel stages.
+// Names of the selectable kernel stages and their variants.
+//
+// Stage = algorithmic optimization step (S1..S4). Every backend implements the "base" variant of each
+// stage: the apples-to-apples kernels, identical in all backends. A backend may register further
+// variants of a stage: the same algorithm with one implementation-specific change (e.g. an explicit
+// work-group size), named after the change, selected with --variant. Which variants exist depends on
+// the backend and the implementation (see --list-stages of the binary).
 
 #include <array>
+#include <cstddef>
+#include <iosfwd>
 #include <string_view>
+#include <vector>
 
 namespace bench {
 
@@ -24,5 +33,21 @@ inline bool is_stage_name(std::string_view name) {
     if (s.name == name) return true;
   return false;
 }
+
+inline constexpr std::string_view base_variant = "base";
+
+// Variant names: 1..32 characters out of [a-z0-9_] (they appear in result file names)
+bool is_valid_variant_name(std::string_view name);
+
+// One registered (stage, variant) of a backend, for --list-stages and the tests
+struct StageVariantInfo {
+  std::string_view stage;
+  std::string_view variant;
+  std::string_view description;  // what the variant changes (empty for base: stage description)
+  std::string_view target;       // flow(s) the variant is meant for (empty for base)
+};
+
+// --list-stages output: per stage its description, then the registered variants
+void print_stage_list(std::ostream& os, const std::vector<StageVariantInfo>& registered);
 
 } // namespace bench

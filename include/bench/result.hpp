@@ -18,7 +18,7 @@
 
 namespace bench {
 
-inline constexpr int json_schema_version = 1;
+inline constexpr int json_schema_version = 2;  // 2: config.variant
 
 enum class Status {
   ok,           // ran, verified (or verification disabled)

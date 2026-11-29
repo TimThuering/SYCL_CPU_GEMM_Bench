@@ -10,6 +10,7 @@
 #include "bench/errors.hpp"
 #include "bench/metadata.hpp"
 #include "bench/result.hpp"
+#include "bench/stages.hpp"
 #include "bench/timing.hpp"
 #include "bench/verify.hpp"
 #include "backend_opencl/arena.hpp"
@@ -35,9 +36,10 @@ void list_devices() {
 void run(bench::ResultRecord& rec) {
   const bench::Config& cfg = rec.config;
 
-  const bench::ClStage* stage = bench::find_stage(cfg.stage);
+  const bench::ClStage* stage = bench::find_stage(cfg.stage, cfg.variant);
   if (stage == nullptr)
-    throw bench::UnsupportedError("stage '" + cfg.stage + "' is not registered in this build");
+    throw bench::UnsupportedError("stage '" + cfg.stage + "', variant '" + cfg.variant +
+                                  "' is not registered in this build (see --list-stages)");
 
   // CPU device, in-order queue: kernels enqueued by one stage run one after another
   const bench::ClRuntime rt = bench::make_runtime();
@@ -81,6 +83,10 @@ int main(int argc, char** argv) {
   }
 
   if (bench::handle_common_action(cli)) return bench::exit_ok;
+  if (cli.action == bench::CliAction::list_stages) {
+    bench::print_stage_list(std::cout, bench::registered_stages());
+    return bench::exit_ok;
+  }
   if (cli.action == bench::CliAction::list_devices) {
     try {
       list_devices();

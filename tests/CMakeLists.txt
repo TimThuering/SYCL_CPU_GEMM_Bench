@@ -43,10 +43,14 @@ target_link_libraries(bench_stage_tests PRIVATE bench_backend GTest::gtest_main)
 # PRE_TEST: tests are listed when ctest runs, not at build time (no SYCL runtime start during the build)
 gtest_discover_tests(bench_stage_tests DISCOVERY_MODE PRE_TEST)
 
-# End-to-end: the reference stage runs and verifies (exit 0), an invalid command line gives exit 2
+# End-to-end: the reference stage runs and verifies (exit 0), an unregistered variant is UNSUPPORTED (exit 4),
+# an invalid command line gives exit 2
 add_test(NAME cli_ref
          COMMAND gemm_bench -s ref -m 33 -n 17 -k 21 --ld-pad 3 --reps 2 -q
                  -o ${CMAKE_CURRENT_BINARY_DIR}/cli_ref.json)
+add_test(NAME cli_unknown_variant_exit_code
+         COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:gemm_bench> -DEXPECTED=4 "-DARGS=-s ref --variant no_such_variant -q"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit_code.cmake)
 add_test(NAME cli_usage_exit_code
          COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:gemm_bench> -DEXPECTED=2 "-DARGS=-s ref --bogus"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit_code.cmake)

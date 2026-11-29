@@ -72,8 +72,8 @@ Configure a flow with `-DBENCH_BUILD_TESTS=ON`, build, then run `ctest` in the b
 | Test | Content |
 |---|---|
 | `bench_unit_tests` | harness core: CLI, value function, layout, init check, verification, timing, JSON |
-| `bench_stage_tests` | every stage of this flow × 16 problem shapes (odd, rectangular, 1×1×1, with/without row padding), each run twice (catches accumulating onto C), verified; stages that are not implemented are reported as *skipped* |
-| `cli_ref`, `cli_usage_exit_code` | end-to-end runs of `gemm_bench` (exit codes 0 and 2) |
+| `bench_stage_tests` | every registered (stage, variant) of this flow × 20 problem shapes (odd, rectangular, 1×1×1, K > KC, M > MC, with/without row padding), each run twice (catches accumulating onto C), verified; plus stage table checks (all base stages registered, variants documented) and the packing kernels slot by slot |
+| `cli_ref`, `cli_unknown_variant_exit_code`, `cli_usage_exit_code` | end-to-end runs of `gemm_bench` (exit codes 0, 4 and 2) |
 
 Known failure on Monte Cimone: stage `ref` (all shapes and `cli_ref`) on `opencl_pocl`, expected likewise
 on `acpp_pocl` / `dpcpp_pocl` (`single_task`, same mechanism). Its kernel calls no OpenCL built-in function, and the RISC-V patch of the PoCL

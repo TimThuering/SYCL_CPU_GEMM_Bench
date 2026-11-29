@@ -3,11 +3,13 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 #include "bench/datagen.hpp"
 #include "bench/init_check.hpp"
 #include "bench/layout.hpp"
+#include "bench/stages.hpp"
 
 namespace {
 
@@ -35,6 +37,15 @@ TEST(Datagen, MeanNearZero) {
   const std::size_t n = 100000;
   for (std::size_t i = 0; i < n; ++i) sum += bench::gen_value(1, MatrixId::B, i / 1000, i % 1000);
   EXPECT_NEAR(sum / n, 0.0, 0.01);
+}
+
+TEST(Stages, VariantNames) {
+  EXPECT_TRUE(bench::is_valid_variant_name("base"));
+  EXPECT_TRUE(bench::is_valid_variant_name("simd_j2"));
+  EXPECT_FALSE(bench::is_valid_variant_name(""));
+  EXPECT_FALSE(bench::is_valid_variant_name("Base"));
+  EXPECT_FALSE(bench::is_valid_variant_name("a.b"));
+  EXPECT_FALSE(bench::is_valid_variant_name(std::string(33, 'x')));
 }
 
 TEST(Layout, RegionsPageAlignedAndDisjoint) {

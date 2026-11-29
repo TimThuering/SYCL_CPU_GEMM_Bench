@@ -38,11 +38,12 @@ bench::ResultRecord full_record() {
 
 TEST(Result, CompleteRecord) {
   const json j = json::parse(bench::to_json(full_record()));
-  EXPECT_EQ(j["schema_version"], 1);
+  EXPECT_EQ(j["schema_version"], 2);
   EXPECT_EQ(j["status"], "OK");
   EXPECT_TRUE(j["error"].is_null());
   EXPECT_EQ(j["label"], "x");
   EXPECT_EQ(j["config"]["stage"], "naive");
+  EXPECT_EQ(j["config"]["variant"], "base");
   EXPECT_EQ(j["config"]["k"], 30);
   EXPECT_EQ(j["env"]["OMP_NUM_THREADS"], "4");
   EXPECT_EQ(j["timing"]["times_s"].size(), 2u);

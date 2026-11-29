@@ -20,6 +20,7 @@ struct Problem {
 struct Config {
   // Kernel
   std::string stage;
+  std::string variant = "base";  // kernel variant of the stage (see bench/stages.hpp)
 
   // Problem
   Problem problem;

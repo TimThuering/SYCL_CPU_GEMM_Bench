@@ -57,6 +57,7 @@ add_library(bench_core STATIC
   src/layout.cpp
   src/metadata.cpp
   src/result.cpp
+  src/stages.cpp
   src/timing.cpp
   src/verify.cpp
 )

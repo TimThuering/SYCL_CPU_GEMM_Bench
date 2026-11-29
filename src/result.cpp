@@ -70,6 +70,7 @@ ordered_json config_json(const Config& c) {
   const Problem& p = c.problem;
   ordered_json j;
   j["stage"] = c.stage;
+  j["variant"] = c.variant;
   j["m"] = p.m;
   j["n"] = p.n;
   j["k"] = p.k;

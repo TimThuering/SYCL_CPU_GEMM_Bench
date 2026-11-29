@@ -19,21 +19,27 @@ namespace {
 
 namespace k = kernels::opencl;
 
-// Names as in include/bench/stages.hpp
+// (stage, variant): stage names as in include/bench/stages.hpp; every stage has its "base" variant
 const std::array<ClStage, 5> stage_table{{
-    {"ref", k::ref::workspace_bytes, cl_source::ref, k::ref::run},
-    {"naive", k::naive::workspace_bytes, cl_source::naive, k::naive::run},
-    {"interchange", k::interchange::workspace_bytes, cl_source::interchange, k::interchange::run},
-    {"regblock", k::regblock::workspace_bytes, cl_source::regblock, k::regblock::run},
-    {"packed", k::packed::workspace_bytes, cl_source::packed, k::packed::run},
+    {"ref", base_variant, "", "", k::ref::workspace_bytes, cl_source::ref, k::ref::run},
+    {"naive", base_variant, "", "", k::naive::workspace_bytes, cl_source::naive, k::naive::run},
+    {"interchange", base_variant, "", "", k::interchange::workspace_bytes, cl_source::interchange, k::interchange::run},
+    {"regblock", base_variant, "", "", k::regblock::workspace_bytes, cl_source::regblock, k::regblock::run},
+    {"packed", base_variant, "", "", k::packed::workspace_bytes, cl_source::packed, k::packed::run},
 }};
 
 } // namespace
 
-const ClStage* find_stage(std::string_view name) {
+const ClStage* find_stage(std::string_view name, std::string_view variant) {
   for (const auto& s : stage_table)
-    if (s.name == name) return &s;
+    if (s.name == name && s.variant == variant) return &s;
   return nullptr;
+}
+
+std::vector<StageVariantInfo> registered_stages() {
+  std::vector<StageVariantInfo> out;
+  for (const auto& s : stage_table) out.push_back({s.name, s.variant, s.description, s.target});
+  return out;
 }
 
 } // namespace bench

@@ -22,6 +22,7 @@ TEST(Cli, Defaults) {
   ASSERT_EQ(r.action, bench::CliAction::run);
   const auto& c = r.config;
   EXPECT_EQ(c.stage, "naive");
+  EXPECT_EQ(c.variant, "base");
   EXPECT_EQ(c.problem.m, 1000u);
   EXPECT_EQ(c.problem.n, 1000u);
   EXPECT_EQ(c.problem.k, 1000u);
@@ -36,11 +37,12 @@ TEST(Cli, Defaults) {
 }
 
 TEST(Cli, AllOptions) {
-  const auto r = parse({"--stage", "regblock", "--size", "100", "-n", "77", "-k", "33", "--ld-pad", "5",
+  const auto r = parse({"--stage", "regblock", "--variant", "wg_64", "--size", "100", "-n", "77", "-k", "33", "--ld-pad", "5",
                         "--seed", "7", "--warmup", "0", "--reps", "3", "--no-verify", "--require-alignment", "-o", "out.json",
                         "--label", "a b", "-q"});
   const auto& c = r.config;
   EXPECT_EQ(c.stage, "regblock");
+  EXPECT_EQ(c.variant, "wg_64");
   EXPECT_EQ(c.problem.m, 100u);
   EXPECT_EQ(c.problem.n, 77u);
   EXPECT_EQ(c.problem.k, 33u);
@@ -62,6 +64,7 @@ TEST(Cli, InfoActions) {
   EXPECT_EQ(parse({"--help"}).action, bench::CliAction::help);
   EXPECT_EQ(parse({"--version"}).action, bench::CliAction::version);
   EXPECT_EQ(parse({"--list-stages"}).action, bench::CliAction::list_stages);
+  EXPECT_FALSE(bench::handle_common_action(parse({"--list-stages"})));  // printed by the driver
   EXPECT_EQ(parse({"--list-devices"}).action, bench::CliAction::list_devices);
 }
 
@@ -75,6 +78,9 @@ TEST(Cli, InvalidInput) {
   EXPECT_THROW(parse({"-s", "naive", "--reps", "0"}), bench::UsageError);
   EXPECT_THROW(parse({"-s", "naive", "--bogus"}), bench::UsageError);        // unknown option
   EXPECT_THROW(parse({"-s", "naive", "extra"}), bench::UsageError);          // positional argument
+  EXPECT_THROW(parse({"-s", "naive", "--variant", ""}), bench::UsageError);     // empty variant
+  EXPECT_THROW(parse({"-s", "naive", "--variant", "Simd-J"}), bench::UsageError);  // invalid characters
+  EXPECT_THROW(parse({"-s", "naive", "--variant", std::string(33, 'a')}), bench::UsageError);  // too long
 }
 
 } // namespace
