@@ -53,7 +53,7 @@ the mount point, the benchmark directory on the server and the local analysis di
 ```
 src/       synced sources (+ SOURCE_VERSION, SOURCE_PATCH)
 build/<machine>/<flow>/   (json, cxxopts, googletest fetched by CMake per build, compute node)
-results/<date>_<tag>_<name>/<host>/<flow>/<stage>_m<M>_n<N>_k<K>_t<threads>_r<rep>.json
+results/<date>_<tag>_<name>/<host>/<flow>/<stage>.<variant>_m<M>_n<N>_k<K>_t<threads>_r<rep>.json
 logs/
 ```
 
@@ -92,8 +92,10 @@ sbatch -p peak src/scripts/server/campaign.sbatch src/scripts/server/campaigns/s
 sbatch -p peak --export=ALL,STAGE=naive src/scripts/server/campaign.sbatch src/scripts/server/campaigns/stage_dev.sh
 ```
 
-A campaign definition (`scripts/server/campaigns/*.sh`) lists tag, name, stages, sizes, thread counts,
-flows, repetitions and further `gemm_bench` options; see the header of `campaign.sh`. Flows of the list that
+A campaign definition (`scripts/server/campaigns/*.sh`) lists tag, name, stages, kernel variants
+(`VARIANTS`, default `base`), sizes, thread counts, flows, repetitions, the timeout per run and further
+`gemm_bench` options; see the header of `campaign.sh`. A (stage, variant) a flow does not register is
+recorded as UNSUPPORTED (exit code 4). Flows of the list that
 are not built are skipped with a warning and listed in `campaign.json` (`flows_skipped`). Single runs:
 `bash src/scripts/server/run_one.sh <flow> <threads> <out.json> -s naive --size 1000`.
 
@@ -120,6 +122,11 @@ Sorted by the campaign tag into the analysis directory: `data/dev/S1_naive|S2_in
 | `dpcpp_pocl` | `dpcpp/7.1.0_nativecpu_pocl` | DPC++ `spir64` (JIT by PoCL) | PoCL pthread, `POCL_AFFINITY=1` |
 | `omp_twin` | `llvm/21.1.8` | clang++, `SYCL_IMPL=none` | OpenMP, as above |
 | `opencl_pocl` | `pocl/7.2_pthread` | clang++, `SYCL_IMPL=none_opencl` (OpenCL C kernels, JIT by PoCL) | PoCL pthread, `POCL_AFFINITY=1` |
+
+Derived flows (`GB_DERIVED_FLOWS` in `flows.sh`): the binary and modules of a base flow plus extra run-time
+environment variables (e.g. `[acpp_generic_adapt0]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=0"`); they are not
+built separately and their results are stored under the derived name. Fixes that need other compiler flags
+are full flows with their own build (like `dpcpp_native_novecz`).
 
 Every run is confined to the first t cores with `taskset`; JIT and kernel caches go to a fresh
 temporary directory per run (the cold iteration always includes the kernel compilation).

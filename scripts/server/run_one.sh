@@ -14,8 +14,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 [ $# -ge 3 ] || die "usage: $0 <flow> <threads> <out.json> [gemm_bench options ...]"
 flow=$1 threads=$2 out=$3; shift 3
 flow_check "$flow"
-bin=$GB_BUILD/$flow/gemm_bench
-[ -x "$bin" ] || die "$bin not built (src/scripts/server/build.sh $flow)"
+bin=$GB_BUILD/$(flow_base "$flow")/gemm_bench   # derived flows use the base flow's build
+[ -x "$bin" ] || die "$bin not built (src/scripts/server/build.sh $(flow_base "$flow"))"
 mkdir -p "$(dirname "$out")"
 
 cache=$(mktemp -d "${TMPDIR:-/tmp}/gemm-cache.XXXXXX")

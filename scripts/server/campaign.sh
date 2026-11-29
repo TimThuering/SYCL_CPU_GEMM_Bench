@@ -7,6 +7,8 @@
 #   CAMPAIGN_TAG    S1 | S2 | S3 | S4 | final | smoke | ...  (sorting key of pull_results.sh)
 #   CAMPAIGN_NAME   short name, e.g. dev1
 #   STAGES          e.g. "naive"
+#   VARIANTS        optional, kernel variants (default "base"); a (stage, variant) a flow does not register
+#                   ends as UNSUPPORTED (exit code 4) and is recorded like any other run
 #   SIZES           array of "M N K", e.g. ("1000 1000 1000" "1024 1024 1024")
 #   THREADS         e.g. "1 node"  (numbers, or node / socket from the machine profile)
 #   FLOWS           optional, default: all flows of the machine profile; flows without a built binary
@@ -19,16 +21,17 @@
 #                   killed by Slurm loses all remaining runs (stages are the outer loop).
 #
 # Output: $GB_ROOT/results/<date>_<tag>_<name>/
-#   <host>/<flow>/<stage>_m<M>_n<N>_k<K>_t<threads>_r<rep>.json
+#   <host>/<flow>/<stage>.<variant>_m<M>_n<N>_k<K>_t<threads>_r<rep>.json
 #   campaign.json (definition, job, node, source version, exit code counts), runs.tsv, definition copy,
 #   SOURCE_VERSION / SOURCE_PATCH copies
-# Order: repetition > stage > size > threads > flow (flows innermost, so slow drifts spread over all flows).
+# Order: repetition > stage > variant > size > threads > flow (flows innermost, so slow drifts spread over all
+# flows).
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
 [ $# -eq 1 ] || die "usage: $0 <definition>"
 def=$(realpath "$1"); [ -f "$def" ] || die "no definition $1"
-FLOWS=$GB_FLOWS; REPS=1; GEMM_ARGS=(); SIZES=(); STAGES=""; THREADS=""; CAMPAIGN_TAG=""; CAMPAIGN_NAME=""
+FLOWS=$GB_FLOWS; REPS=1; GEMM_ARGS=(); SIZES=(); STAGES=""; VARIANTS="base"; THREADS=""; CAMPAIGN_TAG=""; CAMPAIGN_NAME=""
 RUN_TIMEOUT=3600
 # shellcheck source=/dev/null
 source "$def"
@@ -36,13 +39,16 @@ source "$def"
 [ -n "$STAGES" ] && [ ${#SIZES[@]} -gt 0 ] && [ -n "$THREADS" ] || die "$def: STAGES, SIZES and THREADS required"
 [[ $CAMPAIGN_TAG$CAMPAIGN_NAME != *_* ]] || die "CAMPAIGN_TAG / CAMPAIGN_NAME must not contain '_'"
 [[ $RUN_TIMEOUT =~ ^[1-9][0-9]*$ ]] || die "RUN_TIMEOUT must be a positive number of seconds"
+for v in $VARIANTS; do [[ $v =~ ^[a-z0-9_]{1,32}$ ]] || die "invalid variant name '$v'"; done
+[ -n "$VARIANTS" ] || die "VARIANTS must not be empty"
 export GB_RUN_TIMEOUT=$RUN_TIMEOUT   # read by run_one.sh
 # Flows without a binary (e.g. failed configure) are skipped, so one broken flow does not cost the others
 built=""; FLOWS_SKIPPED=""
 for f in $FLOWS; do
   flow_check "$f"
-  if [ -x "$GB_BUILD/$f/gemm_bench" ]; then built+="${built:+ }$f"
-  else FLOWS_SKIPPED+="${FLOWS_SKIPPED:+ }$f"; log "warning: flow $f not built ($GB_BUILD/$f/gemm_bench), skipped"; fi
+  bin=$GB_BUILD/$(flow_base "$f")/gemm_bench   # derived flows use the base flow's build
+  if [ -x "$bin" ]; then built+="${built:+ }$f"
+  else FLOWS_SKIPPED+="${FLOWS_SKIPPED:+ }$f"; log "warning: flow $f not built ($bin), skipped"; fi
 done
 [ -n "$built" ] || die "none of the flows is built: $FLOWS"
 FLOWS=$built
@@ -60,7 +66,7 @@ host=$(hostname -s)
 mkdir -p "$cdir/$host"
 cp "$def" "$cdir/definition.sh"
 for f in SOURCE_VERSION SOURCE_PATCH; do [ -f "$GB_SRC/$f" ] && cp "$GB_SRC/$f" "$cdir/"; done
-printf 'flow\tstage\tm\tn\tk\tthreads\trep\texit_code\tfile\n' > "$cdir/runs.tsv"
+printf 'flow\tstage\tvariant\tm\tn\tk\tthreads\trep\texit_code\tfile\n' > "$cdir/runs.tsv"
 
 json_str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 write_campaign_json() {  # <end time or empty>
@@ -76,6 +82,7 @@ write_campaign_json() {  # <end time or empty>
     echo "  \"flows\": $(json_str "$FLOWS"),"
     echo "  \"flows_skipped\": $(json_str "$FLOWS_SKIPPED"),"
     echo "  \"stages\": $(json_str "$STAGES"),"
+    echo "  \"variants\": $(json_str "$VARIANTS"),"
     echo "  \"sizes\": $(json_str "${SIZES[*]}"),"
     echo "  \"threads\": $(json_str "${threads_list[*]}"),"
     echo "  \"reps\": $REPS,"
@@ -90,24 +97,26 @@ write_campaign_json() {  # <end time or empty>
 declare -A COUNT
 start=$(date '+%Y-%m-%dT%H:%M:%S%z')
 write_campaign_json ""
-total=$(( REPS * $(wc -w <<< "$STAGES") * ${#SIZES[@]} * ${#threads_list[@]} * $(wc -w <<< "$FLOWS") ))
+total=$(( REPS * $(wc -w <<< "$STAGES") * $(wc -w <<< "$VARIANTS") * ${#SIZES[@]} * ${#threads_list[@]} * $(wc -w <<< "$FLOWS") ))
 log "campaign $name on $host: $total runs (timeout per run ${RUN_TIMEOUT} s) -> $cdir"
 
 n=0
 for ((rep = 0; rep < REPS; rep++)); do
   for stage in $STAGES; do
-    for size in "${SIZES[@]}"; do
-      read -r m nn k <<< "$size"
-      for t in "${threads_list[@]}"; do
-        for f in $FLOWS; do
-          n=$((n + 1))
-          rel=$host/$f/${stage}_m${m}_n${nn}_k${k}_t${t}_r${rep}.json
-          bash "$GB_SERVER_DIR/run_one.sh" "$f" "$t" "$cdir/$rel" \
-               -s "$stage" -m "$m" -n "$nn" -k "$k" "${GEMM_ARGS[@]}" 2>> "$cdir/stderr.log"
-          rc=$?
-          COUNT[$rc]=$(( ${COUNT[$rc]:-0} + 1 ))
-          printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$f" "$stage" "$m" "$nn" "$k" "$t" "$rep" "$rc" "$rel" >> "$cdir/runs.tsv"
-          log "[$n/$total] $f $stage ${m}x${nn}x${k} t=$t r=$rep -> exit $rc"
+    for variant in $VARIANTS; do
+      for size in "${SIZES[@]}"; do
+        read -r m nn k <<< "$size"
+        for t in "${threads_list[@]}"; do
+          for f in $FLOWS; do
+            n=$((n + 1))
+            rel=$host/$f/${stage}.${variant}_m${m}_n${nn}_k${k}_t${t}_r${rep}.json
+            bash "$GB_SERVER_DIR/run_one.sh" "$f" "$t" "$cdir/$rel" \
+                 -s "$stage" --variant "$variant" -m "$m" -n "$nn" -k "$k" "${GEMM_ARGS[@]}" 2>> "$cdir/stderr.log"
+            rc=$?
+            COUNT[$rc]=$(( ${COUNT[$rc]:-0} + 1 ))
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$f" "$stage" "$variant" "$m" "$nn" "$k" "$t" "$rep" "$rc" "$rel" >> "$cdir/runs.tsv"
+            log "[$n/$total] $f $stage/$variant ${m}x${nn}x${k} t=$t r=$rep -> exit $rc"
+          done
         done
       done
     done

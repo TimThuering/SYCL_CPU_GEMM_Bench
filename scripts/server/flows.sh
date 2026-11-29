@@ -14,15 +14,40 @@
 #
 # Every run is confined with taskset to the first t cores (same core set for all flows);
 # pinning inside that set only where the runtime supports it natively.
+#
+# Fixes that need other compiler flags are new flows above (own build, e.g. dpcpp_native_novecz).
+# Fixes that only need a different run-time environment are DERIVED flows (below): same binary and modules
+# as their base flow, plus extra environment variables; nothing is built for them.
 
 GB_ALL_FLOWS="acpp_omp_accel acpp_omp_libonly acpp_generic acpp_pocl dpcpp_native dpcpp_native_novecz dpcpp_pocl omp_twin opencl_pocl"
 
+# Derived flows: [name]="<base flow>|VAR=value VAR2=value" (values without spaces). Usable everywhere a flow
+# name is (machine profile GB_FLOWS, campaign FLOWS, run_one.sh); the results are stored under the derived name.
+#   e.g. [acpp_generic_adapt0]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=0"
+declare -A GB_DERIVED_FLOWS=(
+)
+
+flow_base() {  # <flow> -> flow whose build, modules and base environment are used
+  local d=${GB_DERIVED_FLOWS[$1]:-}
+  if [ -n "$d" ]; then echo "${d%%|*}"; else echo "$1"; fi
+}
+
+flow_extra_env() {  # <flow> -> extra VAR=value words of a derived flow (empty otherwise)
+  local d=${GB_DERIVED_FLOWS[$1]:-}
+  if [ -n "$d" ]; then echo "${d#*|}"; fi
+}
+
 flow_check() {  # <flow>
-  case " $GB_ALL_FLOWS " in *" $1 "*) ;; *) die "unknown flow '$1' (known: $GB_ALL_FLOWS)" ;; esac
+  local f=$1
+  if [ -n "${GB_DERIVED_FLOWS[$f]:-}" ]; then f=$(flow_base "$1"); fi
+  case " $GB_ALL_FLOWS " in
+    *" $f "*) ;;
+    *) die "unknown flow '$1' (known: $GB_ALL_FLOWS ${!GB_DERIVED_FLOWS[*]})" ;;
+  esac
 }
 
 flow_modules() {  # <flow> -> module names
-  case $1 in
+  case $(flow_base "$1") in
     acpp_omp_accel|acpp_omp_libonly|acpp_generic) echo acpp/88ae0ef_omp ;;
     acpp_pocl) echo acpp/88ae0ef_omp_pocl ;;
     dpcpp_native|dpcpp_native_novecz) echo dpcpp/7.1.0_nativecpu ;;
@@ -41,9 +66,9 @@ flow_load() {  # <flow>
 }
 
 # CMake options of the flow -> array FLOW_CMAKE_ARGS (after flow_load)
-flow_cmake_args() {  # <flow>
-  local arch; arch=$(gb_arch "$1")
-  case $1 in
+flow_cmake_args() {  # <flow> (derived flows: the base flow's options)
+  local arch; arch=$(gb_arch "$(flow_base "$1")")
+  case $(flow_base "$1") in
     acpp_omp_accel)   FLOW_CMAKE_ARGS=(-DCMAKE_CXX_COMPILER=acpp -DSYCL_IMPL=acpp -DSYCL_TARGETS=omp.accelerated "-DARCH_FLAGS=$arch") ;;
     acpp_omp_libonly) FLOW_CMAKE_ARGS=(-DCMAKE_CXX_COMPILER=acpp -DSYCL_IMPL=acpp -DSYCL_TARGETS=omp.library-only "-DARCH_FLAGS=$arch") ;;
     # generic: the kernel ISA is chosen by the JIT at run time; host code gets the native ISA
@@ -68,7 +93,8 @@ flow_cmake_args() {  # <flow>
 # cache_dir: empty directory for JIT / kernel caches, so every run compiles its kernels in the
 # cold iteration (no reuse of caches from earlier runs).
 flow_run_env() {  # <flow> <threads> <cache_dir>
-  local f=$1 t=$2 cache=$3
+  local f t=$2 cache=$3 kv
+  f=$(flow_base "$1")
   case $f in
     acpp_omp_accel|acpp_omp_libonly|acpp_generic|omp_twin)
       export OMP_NUM_THREADS=$t OMP_PROC_BIND=close OMP_PLACES=cores
@@ -82,4 +108,6 @@ flow_run_env() {  # <flow> <threads> <cache_dir>
       if [ "$f" = dpcpp_pocl ]; then export ONEAPI_DEVICE_SELECTOR=opencl:cpu; fi
       export POCL_DEVICES=pthread POCL_CPU_MAX_CU_COUNT=$t POCL_AFFINITY=1 POCL_CACHE_DIR=$cache/pocl ;;
   esac
+  # derived flow: extra variables last, so they can also override the base flow's settings
+  for kv in $(flow_extra_env "$1"); do export "${kv?}"; done
 }

@@ -2,7 +2,8 @@
 # Builds (and tests) flows of this machine into $GB_ROOT/build/<machine>/<flow>.
 # Run on a compute node (native ISA detection), interactively or through build.sbatch.
 #
-#   bash src/scripts/server/build.sh [flow ...]        (default: all flows of the machine profile)
+#   bash src/scripts/server/build.sh [flow ...]        (default: all flows of the machine profile;
+#                                                       derived flows build their base flow)
 #
 # Environment:
 #   GB_TESTS=0          build without tests (default 1: -DBENCH_BUILD_TESTS=ON + ctest)
@@ -12,8 +13,15 @@
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-flows=("$@"); [ ${#flows[@]} -gt 0 ] || read -r -a flows <<< "$GB_FLOWS"
-for f in "${flows[@]}"; do flow_check "$f"; done
+requested=("$@"); [ ${#requested[@]} -gt 0 ] || read -r -a requested <<< "$GB_FLOWS"
+# Derived flows have no build of their own: build their base flow (each flow once, order kept)
+flows=()
+for f in "${requested[@]}"; do
+  flow_check "$f"
+  b=$(flow_base "$f")
+  if [ "$b" != "$f" ]; then log "$f: derived flow, uses the build of $b"; fi
+  case " ${flows[*]} " in *" $b "*) ;; *) flows+=("$b") ;; esac
+done
 mkdir -p "$GB_LOGS" "$GB_BUILD"
 [ -f "$GB_SRC/SOURCE_VERSION" ] && log "sources: $(tr '\n' ' ' < "$GB_SRC/SOURCE_VERSION")"
 
