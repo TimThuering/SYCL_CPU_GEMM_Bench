@@ -79,7 +79,7 @@ sbatch -p peak src/scripts/server/build.sbatch acpp_omp_accel   # single flows
 sbatch -p peak --export=ALL,GB_CLEAN=1 src/scripts/server/build.sbatch
 ```
 
-Per flow: module load, CMake, build, `ctest`, `gemm_bench --list-devices`; logs in
+Per flow: module load, CMake, build, `gemm_bench --list-devices`, `ctest`; logs in
 `logs/build_<machine>_<flow>.log`, summary at the end of the job output (`logs/gemm-build_<job>.out`).
 The job fails if any flow fails to build or has failing tests; a campaign that should run anyway is chained
 with `--dependency=afterany:<build job>` (flows without a binary are skipped by the campaign).
@@ -90,7 +90,12 @@ Known test failures: stage `ref` on the PoCL flows (harness test only; see `docs
 ```bash
 sbatch -p peak src/scripts/server/campaign.sbatch src/scripts/server/campaigns/smoke.sh
 sbatch -p peak --export=ALL,STAGE=naive src/scripts/server/campaign.sbatch src/scripts/server/campaigns/stage_dev.sh
+sbatch -p peak --time=12:00:00 --export=ALL,STAGE=naive src/scripts/server/campaign.sbatch src/scripts/server/campaigns/stage_final.sh
 ```
+
+`stage_dev.sh`: one process per point (development loop). `stage_final.sh`: 5 processes per point, the whole
+node, tag `final` (sorted into `data/final/`). Both take `CAMPAIGN_VARIANTS` and `CAMPAIGN_FLOWS` from the
+environment (e.g. `--export=ALL,STAGE=naive,CAMPAIGN_VARIANTS="base simd_j"`).
 
 A campaign definition (`scripts/server/campaigns/*.sh`) lists tag, name, stages, kernel variants
 (`VARIANTS`, default `base`), sizes, thread counts, flows, repetitions, the timeout per run and further

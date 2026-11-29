@@ -9,6 +9,7 @@
 #   GB_TESTS=0          build without tests (default 1: -DBENCH_BUILD_TESTS=ON + ctest)
 #   GB_CLEAN=1          delete the build directory first
 #   GB_TEST_THREADS=n   threads for ctest (default 8)
+# Per flow: configure, build, device list (gemm_bench --list-devices), tests.
 # Log per flow: $GB_ROOT/logs/build_<machine>_<flow>.log; summary table at the end.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
@@ -41,12 +42,14 @@ for f in "${flows[@]}"; do
           "-DBENCH_BUILD_TESTS=$([ "${GB_TESTS:-1}" = 1 ] && echo ON || echo OFF)" \
           "${FLOW_CMAKE_ARGS[@]}" || exit 10
     cmake --build "$dir" -j "$(nproc)" || exit 11
+    # Run-time environment of the flow (as in run_one.sh), also for the tests
+    cache=$(mktemp -d); trap 'rm -rf "$cache"' EXIT
+    flow_run_env "$f" "${GB_TEST_THREADS:-8}" "$cache"
+    # Devices first, so the log shows them even if tests fail
+    echo "== devices (run-time environment, ${GB_TEST_THREADS:-8} threads):"
+    "$dir/gemm_bench" --list-devices || exit 13
     if [ "${GB_TESTS:-1}" = 1 ]; then
-      cache=$(mktemp -d); trap 'rm -rf "$cache"' EXIT
-      flow_run_env "$f" "${GB_TEST_THREADS:-8}" "$cache"
       (cd "$dir" && ctest --output-on-failure) || exit 12
-      echo "== devices (run-time environment of the tests):"
-      "$dir/gemm_bench" --list-devices || exit 12
     fi
   ) > "$logf" 2>&1
   case $? in
@@ -54,6 +57,7 @@ for f in "${flows[@]}"; do
     10) RESULT[$f]="FAIL (configure)" ;;
     11) RESULT[$f]="FAIL (build)" ;;
     12) RESULT[$f]="FAIL (tests)" ;;
+    13) RESULT[$f]="FAIL (no device)" ;;
     *)  RESULT[$f]="FAIL (see log)" ;;
   esac
   log "$f: ${RESULT[$f]}"
