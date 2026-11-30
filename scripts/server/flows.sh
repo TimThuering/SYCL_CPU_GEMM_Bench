@@ -25,6 +25,15 @@ GB_ALL_FLOWS="acpp_omp_accel acpp_omp_libonly acpp_generic acpp_pocl dpcpp_nativ
 # name is (machine profile GB_FLOWS, campaign FLOWS, run_one.sh); the results are stored under the derived name.
 #   e.g. [acpp_generic_adapt0]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=0"
 declare -A GB_DERIVED_FLOWS=(
+  # PoCL work-group compiler (S1 analysis, F-S1-01):
+  #   _novec:  work-group method "loops" = work-item loops without vectorization (PoCL vectorizes only with
+  #            loopvec, the default, or cbs); the implicit loop barriers (loop swap) stay
+  #   _noswap: no implicit barriers in uniform loops of barrier-free kernels (POCL_FORCE_PARALLEL_OUTER_LOOP=0)
+  #            -> the work-item loop stays around the whole kernel body, like the other implementations
+  [opencl_pocl_novec]="opencl_pocl|POCL_WORK_GROUP_METHOD=loops"
+  [opencl_pocl_noswap]="opencl_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0"
+  [dpcpp_pocl_novec]="dpcpp_pocl|POCL_WORK_GROUP_METHOD=loops"
+  [dpcpp_pocl_noswap]="dpcpp_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0"
 )
 
 flow_base() {  # <flow> -> flow whose build, modules and base environment are used

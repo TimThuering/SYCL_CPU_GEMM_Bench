@@ -55,6 +55,7 @@ src/       synced sources (+ SOURCE_VERSION, SOURCE_PATCH)
 build/<machine>/<flow>/   (json, cxxopts, googletest fetched by CMake per build, compute node)
 results/<date>_<tag>_<name>/<host>/<flow>/<stage>.<variant>_m<M>_n<N>_k<K>_t<threads>_r<rep>.json
 logs/
+caches/<campaign>/<flow>/<run>/   kept JIT / kernel caches (only campaigns with KEEP_CACHES=1, for code inspection)
 ```
 
 ### 1. Sync the sources (local)
@@ -100,7 +101,9 @@ environment (e.g. `--export=ALL,STAGE=naive,CAMPAIGN_VARIANTS="base simd_j"`).
 A campaign definition (`scripts/server/campaigns/*.sh`) lists tag, name, stages, kernel variants
 (`VARIANTS`, default `base`), sizes, thread counts, flows, repetitions, the timeout per run and further
 `gemm_bench` options; see the header of `campaign.sh`. A (stage, variant) a flow does not register is
-recorded as UNSUPPORTED (exit code 4). Flows of the list that
+recorded as UNSUPPORTED (exit code 4). `KEEP_CACHES=1` keeps the PoCL / ACpp caches of every run (incl. PoCL's intermediate
+compiler files) under `caches/` for inspecting the generated code; such runs are not meant for measurements
+(`s1_cache.sh`). Without it, every run compiles into a fresh temporary cache that is deleted afterwards. Flows of the list that
 are not built are skipped with a warning and listed in `campaign.json` (`flows_skipped`). Single runs:
 `bash src/scripts/server/run_one.sh <flow> <threads> <out.json> -s naive --size 1000`.
 

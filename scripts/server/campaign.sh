@@ -15,6 +15,8 @@
 #                   are skipped with a warning (campaign.json: flows_skipped)
 #   REPS            optional, process repetitions per combination (default 1)
 #   GEMM_ARGS       optional array of further gemm_bench options, e.g. (--warmup 2 --reps 10)
+#   KEEP_CACHES     optional, 1 = keep the JIT / kernel caches of every run (for code inspection, not for
+#                   measurements) in $GB_ROOT/caches/<campaign>/<flow>/<run>/ (outside results/); default 0
 #   RUN_TIMEOUT     optional, seconds per run (default 3600); a run that exceeds it is killed, recorded
 #                   with exit code 124 (no JSON) and the campaign continues with the next run. Keep
 #                   (number of runs that may hit it) x RUN_TIMEOUT well below the job's walltime: a job
@@ -32,7 +34,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 [ $# -eq 1 ] || die "usage: $0 <definition>"
 def=$(realpath "$1"); [ -f "$def" ] || die "no definition $1"
 FLOWS=$GB_FLOWS; REPS=1; GEMM_ARGS=(); SIZES=(); STAGES=""; VARIANTS="base"; THREADS=""; CAMPAIGN_TAG=""; CAMPAIGN_NAME=""
-RUN_TIMEOUT=3600
+RUN_TIMEOUT=3600; KEEP_CACHES=0
 # shellcheck source=/dev/null
 source "$def"
 [ -n "$CAMPAIGN_TAG" ] && [ -n "$CAMPAIGN_NAME" ] || die "$def: CAMPAIGN_TAG and CAMPAIGN_NAME required"
@@ -87,6 +89,7 @@ write_campaign_json() {  # <end time or empty>
     echo "  \"threads\": $(json_str "${threads_list[*]}"),"
     echo "  \"reps\": $REPS,"
     echo "  \"run_timeout_s\": $RUN_TIMEOUT,"
+    echo "  \"keep_caches\": $([ "$KEEP_CACHES" = 1 ] && echo true || echo false),"
     echo "  \"gemm_args\": $(json_str "${GEMM_ARGS[*]}"),"
     echo "  \"source_version\": $(json_str "$(tr '\n' ' ' < "$GB_SRC/SOURCE_VERSION" 2>/dev/null)"),"
     echo "  \"exit_codes\": {$(for c in "${!COUNT[@]}"; do printf '"%s": %s, ' "$c" "${COUNT[$c]}"; done | sed 's/, $//')}"
@@ -110,7 +113,9 @@ for ((rep = 0; rep < REPS; rep++)); do
           for f in $FLOWS; do
             n=$((n + 1))
             rel=$host/$f/${stage}.${variant}_m${m}_n${nn}_k${k}_t${t}_r${rep}.json
-            bash "$GB_SERVER_DIR/run_one.sh" "$f" "$t" "$cdir/$rel" \
+            keep=""
+            if [ "$KEEP_CACHES" = 1 ]; then keep=$GB_ROOT/caches/$name/$f/$(basename "$rel" .json); fi
+            GB_KEEP_CACHE=$keep bash "$GB_SERVER_DIR/run_one.sh" "$f" "$t" "$cdir/$rel" \
                  -s "$stage" --variant "$variant" -m "$m" -n "$nn" -k "$k" "${GEMM_ARGS[@]}" 2>> "$cdir/stderr.log"
             rc=$?
             COUNT[$rc]=$(( ${COUNT[$rc]:-0} + 1 ))
