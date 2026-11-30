@@ -56,6 +56,7 @@ build/<machine>/<flow>/   (json, cxxopts, googletest fetched by CMake per build,
 results/<date>_<tag>_<name>/<host>/<flow>/<stage>.<variant>_m<M>_n<N>_k<K>_t<threads>_r<rep>.json
 logs/
 caches/<campaign>/<flow>/<run>/   kept JIT / kernel caches (only campaigns with KEEP_CACHES=1, for code inspection)
+artifacts/<campaign>/   snapshot of the binaries a campaign ran (bin/gemm_bench.<flow>, build configs, build logs)
 ```
 
 ### 1. Sync the sources (local)
@@ -112,10 +113,12 @@ are not built are skipped with a warning and listed in `campaign.json` (`flows_s
 ```bash
 scripts/local/pull_results.sh monte_cimone            # dry run
 scripts/local/pull_results.sh monte_cimone --apply    # all campaigns, or name single campaigns
+scripts/local/pull_results.sh monte_cimone --apply --artifacts   # + binaries / build logs / kept caches
 ```
 
 Sorted by the campaign tag into the analysis directory: `data/dev/S1_naive|S2_interchange|S3_regblock|S4_packed/`,
-`data/dev/<tag>/` (e.g. smoke) and `data/final/`. Nothing is ever deleted.
+`data/dev/<tag>/` (e.g. smoke) and `data/final/`. With `--artifacts`, the campaign's binary snapshot and kept caches
+go to `artifacts/<campaign>/` (`bin/`, `logs/`, `caches/`), e.g. for disassembly later. Nothing is ever deleted.
 
 ## Flows and machines
 

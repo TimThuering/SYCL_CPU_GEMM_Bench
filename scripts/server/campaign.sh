@@ -26,6 +26,9 @@
 #   <host>/<flow>/<stage>.<variant>_m<M>_n<N>_k<K>_t<threads>_r<rep>.json
 #   campaign.json (definition, job, node, source version, exit code counts), runs.tsv, definition copy,
 #   SOURCE_VERSION / SOURCE_PATCH copies
+# Snapshot of what the runs execute (the next clean build overwrites build/):
+#   $GB_ROOT/artifacts/<campaign>/bin/gemm_bench.<flow> + build_config.<flow>.hpp, logs/build_<machine>_<flow>.log,
+#   SOURCE_VERSION (one entry per built base flow; derived flows use their base flow's binary)
 # Order: repetition > stage > variant > size > threads > flow (flows innermost, so slow drifts spread over all
 # flows).
 set -uo pipefail
@@ -68,6 +71,18 @@ host=$(hostname -s)
 mkdir -p "$cdir/$host"
 cp "$def" "$cdir/definition.sh"
 for f in SOURCE_VERSION SOURCE_PATCH; do [ -f "$GB_SRC/$f" ] && cp "$GB_SRC/$f" "$cdir/"; done
+
+# Snapshot of the binaries, their build configuration and build logs (for later disassembly)
+art=$GB_ROOT/artifacts/$name
+mkdir -p "$art/bin" "$art/logs"
+for f in SOURCE_VERSION SOURCE_PATCH; do [ -f "$GB_SRC/$f" ] && cp -p "$GB_SRC/$f" "$art/"; done
+for f in $FLOWS; do
+  b=$(flow_base "$f")
+  [ -f "$art/bin/gemm_bench.$b" ] && continue
+  cp -p "$GB_BUILD/$b/gemm_bench" "$art/bin/gemm_bench.$b"
+  if [ -f "$GB_BUILD/$b/generated/build_config.hpp" ]; then cp -p "$GB_BUILD/$b/generated/build_config.hpp" "$art/bin/build_config.$b.hpp"; fi
+  if [ -f "$GB_LOGS/build_${GB_MACHINE}_$b.log" ]; then cp -p "$GB_LOGS/build_${GB_MACHINE}_$b.log" "$art/logs/"; fi
+done
 printf 'flow\tstage\tvariant\tm\tn\tk\tthreads\trep\texit_code\tfile\n' > "$cdir/runs.tsv"
 
 json_str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
@@ -90,6 +105,7 @@ write_campaign_json() {  # <end time or empty>
     echo "  \"reps\": $REPS,"
     echo "  \"run_timeout_s\": $RUN_TIMEOUT,"
     echo "  \"keep_caches\": $([ "$KEEP_CACHES" = 1 ] && echo true || echo false),"
+    echo "  \"artifacts\": $(json_str "artifacts/$name"),"
     echo "  \"gemm_args\": $(json_str "${GEMM_ARGS[*]}"),"
     echo "  \"source_version\": $(json_str "$(tr '\n' ' ' < "$GB_SRC/SOURCE_VERSION" 2>/dev/null)"),"
     echo "  \"exit_codes\": {$(for c in "${!COUNT[@]}"; do printf '"%s": %s, ' "$c" "${COUNT[$c]}"; done | sed 's/, $//')}"
