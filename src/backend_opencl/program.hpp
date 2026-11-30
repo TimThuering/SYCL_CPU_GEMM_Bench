@@ -58,4 +58,12 @@ void set_args(cl_kernel kernel, const Args&... args) {
 void enqueue_1d(const ClRuntime& rt, cl_kernel kernel, std::size_t g0);
 void enqueue_2d(const ClRuntime& rt, cl_kernel kernel, std::size_t g0, std::size_t g1);
 
+// Same with an explicit work-group size (l0, l1 must divide g0, g1)
+void enqueue_1d(const ClRuntime& rt, cl_kernel kernel, std::size_t g0, std::size_t l0);
+void enqueue_2d(const ClRuntime& rt, cl_kernel kernel, std::size_t g0, std::size_t g1, std::size_t l0,
+                std::size_t l1);
+
+// Largest work-group size the device allows for this kernel (CL_KERNEL_WORK_GROUP_SIZE)
+std::size_t max_work_group_size(const ClRuntime& rt, cl_kernel kernel);
+
 } // namespace bench

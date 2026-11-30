@@ -49,9 +49,10 @@ ClKernel make_kernel(const ClProgram& program, const char* name) {
 namespace {
 
 // Enqueue with the event recorded for finish() (execution status check)
-void enqueue(const ClRuntime& rt, cl_kernel kernel, cl_uint dims, const std::size_t* global) {
+void enqueue(const ClRuntime& rt, cl_kernel kernel, cl_uint dims, const std::size_t* global,
+             const std::size_t* local = nullptr) {
   cl_event event = nullptr;
-  cl_check(clEnqueueNDRangeKernel(rt.queue.get(), kernel, dims, nullptr, global, nullptr, 0, nullptr, &event),
+  cl_check(clEnqueueNDRangeKernel(rt.queue.get(), kernel, dims, nullptr, global, local, 0, nullptr, &event),
            "clEnqueueNDRangeKernel");
   rt.launches.emplace_back(ClEvent(event), kernel);
 }
@@ -66,6 +67,27 @@ void enqueue_1d(const ClRuntime& rt, cl_kernel kernel, std::size_t g0) {
 void enqueue_2d(const ClRuntime& rt, cl_kernel kernel, std::size_t g0, std::size_t g1) {
   const std::size_t global[2] = {g0, g1};
   enqueue(rt, kernel, 2, global);
+}
+
+void enqueue_1d(const ClRuntime& rt, cl_kernel kernel, std::size_t g0, std::size_t l0) {
+  const std::size_t global[1] = {g0};
+  const std::size_t local[1] = {l0};
+  enqueue(rt, kernel, 1, global, local);
+}
+
+void enqueue_2d(const ClRuntime& rt, cl_kernel kernel, std::size_t g0, std::size_t g1, std::size_t l0,
+                std::size_t l1) {
+  const std::size_t global[2] = {g0, g1};
+  const std::size_t local[2] = {l0, l1};
+  enqueue(rt, kernel, 2, global, local);
+}
+
+std::size_t max_work_group_size(const ClRuntime& rt, cl_kernel kernel) {
+  std::size_t size = 0;
+  cl_check(clGetKernelWorkGroupInfo(kernel, rt.device.device, CL_KERNEL_WORK_GROUP_SIZE, sizeof(size), &size,
+                                    nullptr),
+           "clGetKernelWorkGroupInfo");
+  return size;
 }
 
 } // namespace bench

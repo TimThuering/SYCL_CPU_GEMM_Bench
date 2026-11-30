@@ -34,6 +34,19 @@ declare -A GB_DERIVED_FLOWS=(
   [opencl_pocl_noswap]="opencl_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0"
   [dpcpp_pocl_novec]="dpcpp_pocl|POCL_WORK_GROUP_METHOD=loops"
   [dpcpp_pocl_noswap]="dpcpp_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0"
+  [acpp_pocl_noswap]="acpp_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0"
+  #   _cbs:    work-group method "cbs" (continuation-based synchronization) instead of loopvec
+  [opencl_pocl_cbs]="opencl_pocl|POCL_WORK_GROUP_METHOD=cbs"
+  [dpcpp_pocl_cbs]="dpcpp_pocl|POCL_WORK_GROUP_METHOD=cbs"
+  # PoCL work-group size (S2 analysis): PoCL's local-size heuristic puts a 1D range of 1000 / 1024 work-items
+  # into one work-group (= one thread). A maximum work-group size of 16 gives 125 groups of 8 (N=1000) / 64 groups
+  # of 16 (N=1024). Only for launches without an explicit work-group size (AdaptiveCpp always passes its own,
+  # 128 or 1024, which would then be rejected; hence no acpp_pocl_wg16).
+  #   _wg16:   POCL_MAX_WORK_GROUP_SIZE=16
+  [opencl_pocl_wg16]="opencl_pocl|POCL_MAX_WORK_GROUP_SIZE=16"
+  [dpcpp_pocl_wg16]="dpcpp_pocl|POCL_MAX_WORK_GROUP_SIZE=16"
+  [opencl_pocl_noswap_wg16]="opencl_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0 POCL_MAX_WORK_GROUP_SIZE=16"
+  [dpcpp_pocl_noswap_wg16]="dpcpp_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0 POCL_MAX_WORK_GROUP_SIZE=16"
 )
 
 flow_base() {  # <flow> -> flow whose build, modules and base environment are used
