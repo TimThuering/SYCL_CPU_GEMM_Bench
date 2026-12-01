@@ -30,6 +30,7 @@ set(GEMM_KC 256 CACHE STRING "Cache block size along K")
 set(GEMM_MC 64  CACHE STRING "Cache block size along M")
 
 option(BENCH_BUILD_TESTS "Build the GoogleTest tests" OFF)
+option(BENCH_VEC_VARIANTS "Register the kernel variants with an explicit vector type (regblock vec_j*)" ON)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -95,7 +96,7 @@ target_link_libraries(bench_backend PUBLIC bench_core)
 if(BENCH_BACKEND STREQUAL "opencl")
   include(OpenClEmbed)
   bench_embed_cl(bench_backend src/backend_opencl/init.cl)
-  foreach(_stage ref naive interchange regblock packed)
+  foreach(_stage ref naive interchange regblock regblock_tile packed)
     bench_embed_cl(bench_backend kernels/opencl_stages/${_stage}.cl)
   endforeach()
 endif()
@@ -113,5 +114,5 @@ endif()
 
 message(STATUS "gemm_bench: SYCL_IMPL=${SYCL_IMPL} SYCL_TARGETS='${SYCL_TARGETS}' "
                "ARCH_FLAGS='${ARCH_FLAGS}' SYCL_EXTRA_FLAGS='${SYCL_EXTRA_FLAGS}' "
-               "MR=${GEMM_MR} NR=${GEMM_NR} KC=${GEMM_KC} MC=${GEMM_MC} "
+               "MR=${GEMM_MR} NR=${GEMM_NR} KC=${GEMM_KC} MC=${GEMM_MC} VEC_VARIANTS=${BENCH_VEC_VARIANTS} "
                "BUILD_TYPE=${CMAKE_BUILD_TYPE}")

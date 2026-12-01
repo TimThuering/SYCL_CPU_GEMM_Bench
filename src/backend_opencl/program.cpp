@@ -12,7 +12,11 @@ std::string stage_build_options() {
 }
 
 cl_kernel ClStageProgram::kernel(const char* name) {
-  if (program_.get() == nullptr) program_ = build_program(rt_, source_, stage_build_options());
+  if (program_.get() == nullptr) {
+    std::string options = stage_build_options();
+    if (!options_.empty()) options += " " + options_;
+    program_ = build_program(rt_, source_, options);
+  }
   for (const auto& [n, k] : kernels_)
     if (n == name) return k.get();
   // When kernels_ grows, the ClKernel owners are moved, but the cl_kernel values they hold do not

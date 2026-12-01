@@ -47,6 +47,10 @@ declare -A GB_DERIVED_FLOWS=(
   [dpcpp_pocl_wg16]="dpcpp_pocl|POCL_MAX_WORK_GROUP_SIZE=16"
   [opencl_pocl_noswap_wg16]="opencl_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0 POCL_MAX_WORK_GROUP_SIZE=16"
   [dpcpp_pocl_noswap_wg16]="dpcpp_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0 POCL_MAX_WORK_GROUP_SIZE=16"
+  # Thread pinning (S2 analysis): the Native CPU thread pool cannot be pinned; omp_twin without binding shows
+  # whether unpinned threads alone cause its slower and more variable runtimes (same taskset core set)
+  #   _nobind: OMP_PROC_BIND=false (overrides the flow's close binding; OMP_PLACES then has no effect)
+  [omp_twin_nobind]="omp_twin|OMP_PROC_BIND=false"
 )
 
 flow_base() {  # <flow> -> flow whose build, modules and base environment are used
@@ -97,8 +101,11 @@ flow_cmake_args() {  # <flow> (derived flows: the base flow's options)
     acpp_generic|acpp_pocl)
                       FLOW_CMAKE_ARGS=(-DCMAKE_CXX_COMPILER=acpp -DSYCL_IMPL=acpp -DSYCL_TARGETS=generic "-DARCH_FLAGS=$arch") ;;
     # Native CPU: -march only reaches host code, the device part needs -Xsycl-target-frontend=native_cpu
+    # Vec variants (explicit vector types in the kernel) left out: Vecz crashes in its scalarizer on device code with
+    # V (setup notes), untested with explicit vector types; without V they would be scalarized anyway (novecz has them)
     dpcpp_native)     FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
-                                       "-DARCH_FLAGS=$arch" "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch") ;;
+                                       "-DARCH_FLAGS=$arch" "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch"
+                                       -DBENCH_VEC_VARIANTS=OFF) ;;
     dpcpp_native_novecz)
                       FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
                                        "-DARCH_FLAGS=$arch"

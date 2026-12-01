@@ -1,25 +1,58 @@
 #include "stages.hpp"
 
-#include <array>
+#include <iterator>
 
 #include "omp_stages/interchange.hpp"
 #include "omp_stages/naive.hpp"
 #include "omp_stages/packed.hpp"
 #include "omp_stages/ref.hpp"
 #include "omp_stages/regblock.hpp"
+#include "omp_stages/variants/regblock_tile.hpp"
+
+// Variants with an explicit vector type (vec_j*) can be left out of a build (-DBENCH_VEC_VARIANTS=OFF in CMake)
+#ifndef BENCH_VEC_VARIANTS
+#define BENCH_VEC_VARIANTS 1
+#endif
 
 namespace bench {
 
 namespace {
 
 // (stage, variant): stage names as in include/bench/stages.hpp; every stage has its "base" variant
-const std::array<OmpStage, 5> stage_table{{
+const OmpStage stage_table[] = {
     {"ref", base_variant, "", "", kernels::omp::ref::workspace_bytes, kernels::omp::ref::run},
     {"naive", base_variant, "", "", kernels::omp::naive::workspace_bytes, kernels::omp::naive::run},
     {"interchange", base_variant, "", "", kernels::omp::interchange::workspace_bytes, kernels::omp::interchange::run},
     {"regblock", base_variant, "", "", kernels::omp::regblock::workspace_bytes, kernels::omp::regblock::run},
     {"packed", base_variant, "", "", kernels::omp::packed::workspace_bytes, kernels::omp::packed::run},
-}};
+    // regblock: tile size / vector type along j (kernels/regblock_tile_body.hpp)
+    {"regblock", "t4x8", "tile 4 x 8 as the base, through the variant code path (control: template parameters, shared tile function)",
+     "all flows (control for the t* / vec_j variants)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<4, 8, false>},
+    {"regblock", "t4x4", "tile 4 x 4 instead of 4 x 8 (scalar: 24 values, fits the 32 FP registers)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<4, 4, false>},
+    {"regblock", "t2x8", "tile 2 x 8 instead of 4 x 8 (scalar: 26 values, fits the 32 FP registers)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<2, 8, false>},
+    {"regblock", "t4x6", "tile 4 x 6 instead of 4 x 8 (scalar: 34 values, ~29 with B streamed)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<4, 6, false>},
+    {"regblock", "t8x4", "tile 8 x 4 instead of 4 x 8 (scalar: 44 values as the base, other shape)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<8, 4, false>},
+    {"regblock", "t6x8", "tile 6 x 8 instead of 4 x 8 (scalar: 62 values; reference for vec_j_t6x8)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<6, 8, false>},
+#if BENCH_VEC_VARIANTS
+    {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
+     "all flows (vectorization along j instead of k)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<4, 8, true>},
+    {"regblock", "vec_j_t6x8", "6 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
+     "all flows (vectorization along j instead of k)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<6, 8, true>},
+#endif
+};
 
 } // namespace
 

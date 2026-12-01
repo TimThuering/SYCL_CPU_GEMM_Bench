@@ -48,7 +48,7 @@ TEST_P(OpenClStageTest, MatchesReference) {
   arena.initialize(cfg.seed);
   const bench::ClGemmArgs args = bench::make_cl_gemm_args(arena.matrices(), cfg.problem);
 
-  bench::ClStageProgram program(rt, stage->source);
+  bench::ClStageProgram program(rt, stage->source, stage->options);
   for (int run = 0; run < 2; ++run) {
     stage->run(program, args);
     ASSERT_NO_THROW(bench::finish(rt));

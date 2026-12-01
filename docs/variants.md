@@ -29,10 +29,17 @@ DPC++ build) ends with status `UNSUPPORTED` (exit code 4). The variant is record
 |---|---|---|---|---|
 | naive | `explicit_wg` | launch with an explicit work-group size 1 x `wg_j`, `wg_j` = largest divisor of N ≤ 1024 (N = 1000 → 1000, 1024 → 1024: one C row per group); SYCL: `nd_range` instead of `range` | SYCL, OpenCL | acpp_pocl: AdaptiveCpp's `range` launch adds a bounds check for partial work-groups; with `nd_range` it has none |
 | interchange | `explicit_wg` | launch with an explicit work-group size = largest divisor of M ≤ 8 (M = 1000 → 125 groups, 1024 → 128 groups); SYCL: `nd_range` | SYCL, OpenCL | PoCL flows: PoCL's own choice for a 1D range of 1000 / 1024 is a single work-group (one thread) |
+| regblock | `t4x8` | control: the base tile 4 x 8 through the variant code path (template parameters, shared tile function); should equal base | SYCL, OpenMP twin, OpenCL | all flows: checks that the t* / vec_j comparisons change only one thing |
+| regblock | `t4x4`, `t2x8`, `t4x6`, `t8x4`, `t6x8` | tile size MR x NR instead of the base 4 x 8 (template parameters), same code and launch | SYCL, OpenMP twin, OpenCL | all flows: the scalar 4 x 8 tile needs 44 values in 32 FP registers (spills) |
+| regblock | `vec_j` (4 x 8), `vec_j_t6x8` (6 x 8) | full tiles keep each accumulator row and the B row segment as a vector of 8 doubles (clang / GCC `vector_size` type; OpenCL `double8`): per k one vector load of B, MR scalar loads of A, MR vector multiply-adds; border tiles scalar | SYCL, OpenMP twin, OpenCL (not in dpcpp_native: `BENCH_VEC_VARIANTS=OFF`, see `flows.sh`) | all flows: vectorization along j (contiguous) instead of along k |
 
-The work-group size rule is shared (`kernels/work_group_size.hpp`); the cap is lowered to the device's maximum
-work-group size if that is smaller. The kernel bodies are the base ones (OpenCL: the same `.cl` source). Not in
-the OpenMP twin (no work-groups).
+The regblock variants share one implementation (`kernels/regblock_tile_body.hpp`, called from the SYCL kernel and the
+OpenMP loop; OpenCL: `kernels/opencl_stages/regblock_tile.cl` with `-DRB_MR / -DRB_NR / -DRB_VEC` per variant). The
+vector variants can be left out of a build with `-DBENCH_VEC_VARIANTS=OFF` (then UNSUPPORTED).
+
+`explicit_wg`: the work-group size rule is shared (`kernels/work_group_size.hpp`); the cap is lowered to the
+device's maximum work-group size if that is smaller. The kernel bodies are the base ones (OpenCL: the same `.cl`
+source). Not in the OpenMP twin (no work-groups).
 
 ## Adding a variant
 

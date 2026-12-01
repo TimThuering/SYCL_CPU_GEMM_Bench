@@ -1,6 +1,6 @@
 #include "stages.hpp"
 
-#include <array>
+#include <iterator>
 
 #include "sycl_stages/interchange.hpp"
 #include "sycl_stages/naive.hpp"
@@ -9,13 +9,19 @@
 #include "sycl_stages/regblock.hpp"
 #include "sycl_stages/variants/interchange_explicit_wg.hpp"
 #include "sycl_stages/variants/naive_explicit_wg.hpp"
+#include "sycl_stages/variants/regblock_tile.hpp"
+
+// Variants with an explicit vector type (vec_j*) can be left out of a build (-DBENCH_VEC_VARIANTS=OFF in CMake)
+#ifndef BENCH_VEC_VARIANTS
+#define BENCH_VEC_VARIANTS 1
+#endif
 
 namespace bench {
 
 namespace {
 
 // (stage, variant): stage names as in include/bench/stages.hpp; every stage has its "base" variant
-const std::array<SyclStage, 7> stage_table{{
+const SyclStage stage_table[] = {
     {"ref", base_variant, "", "", kernels::ref::workspace_bytes, kernels::ref::run},
     {"naive", base_variant, "", "", kernels::naive::workspace_bytes, kernels::naive::run},
     {"interchange", base_variant, "", "", kernels::interchange::workspace_bytes, kernels::interchange::run},
@@ -28,7 +34,34 @@ const std::array<SyclStage, 7> stage_table{{
     {"interchange", "explicit_wg", "nd_range launch with an explicit work-group size (divisor of M <= 8)",
      "PoCL flows (more work-groups than PoCL chooses itself)", kernels::interchange_explicit_wg::workspace_bytes,
      kernels::interchange_explicit_wg::run},
-}};
+    // regblock: tile size / vector type along j (kernels/regblock_tile_body.hpp)
+    {"regblock", "t4x8", "tile 4 x 8 as the base, through the variant code path (control: template parameters, shared tile function)",
+     "all flows (control for the t* / vec_j variants)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<4, 8, false>},
+    {"regblock", "t4x4", "tile 4 x 4 instead of 4 x 8 (scalar: 24 values, fits the 32 FP registers)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<4, 4, false>},
+    {"regblock", "t2x8", "tile 2 x 8 instead of 4 x 8 (scalar: 26 values, fits the 32 FP registers)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<2, 8, false>},
+    {"regblock", "t4x6", "tile 4 x 6 instead of 4 x 8 (scalar: 34 values, ~29 with B streamed)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<4, 6, false>},
+    {"regblock", "t8x4", "tile 8 x 4 instead of 4 x 8 (scalar: 44 values as the base, other shape)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<8, 4, false>},
+    {"regblock", "t6x8", "tile 6 x 8 instead of 4 x 8 (scalar: 62 values; reference for vec_j_t6x8)",
+     "all flows (register spills of the 4 x 8 tile)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<6, 8, false>},
+#if BENCH_VEC_VARIANTS
+    {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
+     "all flows (vectorization along j instead of k)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<4, 8, true>},
+    {"regblock", "vec_j_t6x8", "6 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
+     "all flows (vectorization along j instead of k)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<6, 8, true>},
+#endif
+};
 
 } // namespace
 

@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -19,11 +20,13 @@ namespace bench {
 std::string stage_build_options();
 
 // Program of one stage, built on first use: the first kernel() call compiles the source
-// (clBuildProgram with stage_build_options()), i.e. in the cold iteration, like the JIT compilation
-// of the SYCL flows. Kernel objects are created once and reused in every iteration.
+// (clBuildProgram with stage_build_options() plus the stage's own options, e.g. -D tile sizes of a variant),
+// i.e. in the cold iteration, like the JIT compilation of the SYCL flows. Kernel objects are created once and
+// reused in every iteration.
 class ClStageProgram {
  public:
-  ClStageProgram(const ClRuntime& rt, const char* source) : rt_(rt), source_(source) {}
+  ClStageProgram(const ClRuntime& rt, const char* source, std::string_view options = "")
+      : rt_(rt), source_(source), options_(options) {}
 
   // Non-owning handle; valid as long as this ClStageProgram exists (owned by kernels_)
   cl_kernel kernel(const char* name);
@@ -32,6 +35,7 @@ class ClStageProgram {
  private:
   const ClRuntime& rt_;
   const char* source_;
+  std::string options_;
   ClProgram program_;
   std::vector<std::pair<std::string, ClKernel>> kernels_;
 };

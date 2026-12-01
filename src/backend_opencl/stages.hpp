@@ -22,6 +22,7 @@ struct ClStage {
   std::size_t (*workspace_bytes)(const Problem&);
   const char* source;                                // OpenCL C source of the stage's kernels
   void (*run)(ClStageProgram&, const ClGemmArgs&);   // enqueues the work; the caller waits
+  std::string_view options = "";  // further build options of the program (e.g. -D tile size of a variant)
 };
 
 // nullptr if this (stage, variant) is not registered in this build

@@ -51,7 +51,7 @@ void run(bench::ResultRecord& rec) {
   const bench::ClGemmArgs args = bench::make_cl_gemm_args(arena.matrices(), cfg.problem);
 
   // Built on first use: the cold iteration includes the compilation of the stage's kernels
-  bench::ClStageProgram program(rt, stage->source);
+  bench::ClStageProgram program(rt, stage->source, stage->options);
 
   // One iteration: enqueue the stage's work and wait for it
   rec.timing = bench::time_iterations(

@@ -1,0 +1,121 @@
+#pragma once
+// Stage "regblock" variants: the S3 register block with the tile size MR x NR as template parameters and an
+// optional explicit vector type along j. One work-item / loop iteration computes the MR x NR tile (i, j) of C.
+// Shared by the SYCL backend (called inside the kernel) and the OpenMP twin (called inside the parallel loop),
+// so both compile exactly this code; the OpenCL reference has the same code in regblock_tile.cl.
+//
+//   VEC = false: the base kernel's code (kernels/*/regblock.hpp) with MR, NR as template parameters
+//   VEC = true:  full tiles keep one row of the accumulator and the B row segment as a vector of NR doubles
+//                (clang / GCC vector extension, the same type in every clang-based compiler of the study):
+//                per k one vector load of B, MR scalar loads of A, MR vector multiply-adds. Border tiles use
+//                the scalar code.
+
+#include <cstddef>
+
+namespace gemm {
+
+// Vector of N doubles (vector_size with a dependent size is not reliable in alias templates: explicit types)
+template <std::size_t N> struct vec_double_t;
+template <> struct vec_double_t<2> { typedef double type __attribute__((vector_size(2 * sizeof(double)))); };
+template <> struct vec_double_t<4> { typedef double type __attribute__((vector_size(4 * sizeof(double)))); };
+template <> struct vec_double_t<8> { typedef double type __attribute__((vector_size(8 * sizeof(double)))); };
+template <> struct vec_double_t<16> { typedef double type __attribute__((vector_size(16 * sizeof(double)))); };
+template <std::size_t N> using vec_double = typename vec_double_t<N>::type;
+
+template <std::size_t MR, std::size_t NR, bool VEC>
+inline void regblock_tile(std::size_t i, std::size_t j, const double *a, const double *b, double *c,
+                          std::size_t m, std::size_t n, std::size_t k, std::size_t lda, std::size_t ldb,
+                          std::size_t ldc) {
+    // small arrays to be kept in registers
+    double acc_r[MR][NR] = {};
+    double a_r[MR] = {};
+    double b_r[NR] = {};
+
+    const std::size_t i0 = i * MR;
+    const std::size_t j0 = j * NR;
+    const bool full = (i0 + MR <= m) && (j0 + NR <= n);
+
+    if constexpr (VEC) {
+        // explicit vector type along j (full tiles only; border tiles: scalar code below)
+        if (full) {
+            using V = vec_double<NR>;  // NR in {2, 4, 8, 16}
+            static_assert(sizeof(V) == NR * sizeof(double), "vector type of NR doubles");
+            V acc_v[MR] = {};
+            for (std::size_t kk = 0; kk < k; ++kk) {
+                V b_v;
+                __builtin_memcpy(&b_v, &b[kk * ldb + j0], sizeof(V)); // NR contiguous doubles of B
+                for (std::size_t ii = 0; ii < MR; ++ii) {
+                    acc_v[ii] += a[(i0 + ii) * lda + kk] * b_v;
+                }
+            }
+            for (std::size_t ii = 0; ii < MR; ++ii) {
+                __builtin_memcpy(&c[(i0 + ii) * ldc + j0], &acc_v[ii], sizeof(V));
+            }
+            return;
+        }
+    }
+
+    if (full) {
+        // no need for border checks
+        for (std::size_t kk = 0; kk < k; ++kk) {
+            // load a_r values
+            for (std::size_t ii = 0; ii < MR; ++ii) {
+                    a_r[ii] = a[(i0 + ii) * lda + kk];
+            }
+
+            // load b_r values
+            for (std::size_t jj = 0; jj < NR; ++jj) {
+                    b_r[jj] = b[kk * ldb + j0 + jj];
+            }
+
+            // a_r^T * b_r (outer product)
+            for (std::size_t ii = 0; ii < MR; ++ii) {
+                for (std::size_t jj = 0; jj < NR; ++jj) {
+                    acc_r[ii][jj] += a_r[ii] * b_r[jj];
+                }
+            }
+        }
+
+        // write back local result to c
+        for (std::size_t ii = 0; ii < MR; ++ii) {
+            for (std::size_t jj = 0; jj < NR; ++jj) {
+                    c[(i0 + ii) * ldc + j0 + jj] = acc_r[ii][jj];
+            }
+        }
+    } else {
+        // check borders as block does not fully overlay with matrix
+        for (std::size_t kk = 0; kk < k; ++kk) {
+            // load a_r values
+            for (std::size_t ii = 0; ii < MR; ++ii) {
+                if (i0 + ii < m) {
+                    a_r[ii] = a[(i0 + ii) * lda + kk];
+                }
+            }
+
+            // load b_r values
+            for (std::size_t jj = 0; jj < NR; ++jj) {
+                if (j0 + jj < n) {
+                    b_r[jj] = b[kk * ldb + j0 + jj];
+                }
+            }
+
+            // a_r^T * b_r (outer product)
+            for (std::size_t ii = 0; ii < MR; ++ii) {
+                for (std::size_t jj = 0; jj < NR; ++jj) {
+                    acc_r[ii][jj] += a_r[ii] * b_r[jj];
+                }
+            }
+        }
+
+        // write back local result to c
+        for (std::size_t ii = 0; ii < MR; ++ii) {
+            for (std::size_t jj = 0; jj < NR; ++jj) {
+                if (i0 + ii < m && j0 + jj < n) {
+                    c[(i0 + ii) * ldc + j0 + jj] = acc_r[ii][jj];
+                }
+            }
+        }
+    }
+}
+
+} // namespace gemm

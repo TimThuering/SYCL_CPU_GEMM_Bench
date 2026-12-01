@@ -63,6 +63,7 @@ target_compile_definitions(bench_flags INTERFACE
   GEMM_NR=${GEMM_NR}
   GEMM_KC=${GEMM_KC}
   GEMM_MC=${GEMM_MC}
+  BENCH_VEC_VARIANTS=$<BOOL:${BENCH_VEC_VARIANTS}>
 )
 
 # Effective flag string, recorded in the build info
