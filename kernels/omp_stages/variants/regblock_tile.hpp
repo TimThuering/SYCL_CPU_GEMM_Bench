@@ -4,6 +4,8 @@
 // as the base kernel (collapse(2) over the tiles).
 // rows_*: run_rows(): one loop iteration = one whole block row of tiles (j inner, in order), static schedule over the
 // block rows (counterpart of the SYCL nd_range over block rows).
+// rows_dyn_*: run_rows_dyn(): as rows_*, but dynamic schedule (one block row at a time, in order), like PoCL hands out
+// work-groups; diagnostic of the OpenMP twin only (no SYCL counterpart).
 
 #include <cstddef>
 
@@ -43,6 +45,24 @@ namespace kernels::omp::regblock_tile {
         const std::size_t blocks_m = (m + MR - 1) / MR;
         const std::size_t blocks_n = (n + NR - 1) / NR;
 #pragma omp parallel for schedule(static)
+        for (std::size_t i = 0; i < blocks_m; ++i) {
+            for (std::size_t j = 0; j < blocks_n; ++j) {
+                gemm::regblock_tile<MR, NR, VEC>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
+            }
+        }
+    }
+
+    template <std::size_t MR, std::size_t NR, bool VEC>
+    inline void run_rows_dyn(const GemmArgs &g) {
+        const double *a = g.a;
+        const double *b = g.b;
+        double *c = g.c;
+        const std::size_t m = g.m, n = g.n, k = g.k;
+        const std::size_t lda = g.lda, ldb = g.ldb, ldc = g.ldc;
+
+        const std::size_t blocks_m = (m + MR - 1) / MR;
+        const std::size_t blocks_n = (n + NR - 1) / NR;
+#pragma omp parallel for schedule(dynamic, 1)
         for (std::size_t i = 0; i < blocks_m; ++i) {
             for (std::size_t j = 0; j < blocks_n; ++j) {
                 gemm::regblock_tile<MR, NR, VEC>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
