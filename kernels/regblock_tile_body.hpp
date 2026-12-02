@@ -9,6 +9,9 @@
 //                (clang / GCC vector extension, the same type in every clang-based compiler of the study):
 //                per k one vector load of B, MR scalar loads of A, MR vector multiply-adds. Border tiles use
 //                the scalar code.
+//   UNROLL = true: the same code for full tiles, with #pragma unroll on the loops over the MR rows and NR columns
+//                (constant trip counts); a hint for implementations that do not unroll on their own (PoCL's kernel
+//                compiler keeps the accumulators in memory otherwise). Border tiles and UNROLL = false: unchanged.
 
 #include <cstddef>
 
@@ -22,7 +25,7 @@ template <> struct vec_double_t<8> { typedef double type __attribute__((vector_s
 template <> struct vec_double_t<16> { typedef double type __attribute__((vector_size(16 * sizeof(double)))); };
 template <std::size_t N> using vec_double = typename vec_double_t<N>::type;
 
-template <std::size_t MR, std::size_t NR, bool VEC>
+template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false>
 inline void regblock_tile(std::size_t i, std::size_t j, const double *a, const double *b, double *c,
                           std::size_t m, std::size_t n, std::size_t k, std::size_t lda, std::size_t ldb,
                           std::size_t ldc) {
@@ -41,6 +44,21 @@ inline void regblock_tile(std::size_t i, std::size_t j, const double *a, const d
             using V = vec_double<NR>;  // NR in {2, 4, 8, 16}
             static_assert(sizeof(V) == NR * sizeof(double), "vector type of NR doubles");
             V acc_v[MR] = {};
+            if constexpr (UNROLL) {
+                for (std::size_t kk = 0; kk < k; ++kk) {
+                    V b_v;
+                    __builtin_memcpy(&b_v, &b[kk * ldb + j0], sizeof(V)); // NR contiguous doubles of B
+#pragma unroll
+                    for (std::size_t ii = 0; ii < MR; ++ii) {
+                        acc_v[ii] += a[(i0 + ii) * lda + kk] * b_v;
+                    }
+                }
+#pragma unroll
+                for (std::size_t ii = 0; ii < MR; ++ii) {
+                    __builtin_memcpy(&c[(i0 + ii) * ldc + j0], &acc_v[ii], sizeof(V));
+                }
+                return;
+            }
             for (std::size_t kk = 0; kk < k; ++kk) {
                 V b_v;
                 __builtin_memcpy(&b_v, &b[kk * ldb + j0], sizeof(V)); // NR contiguous doubles of B
@@ -50,6 +68,37 @@ inline void regblock_tile(std::size_t i, std::size_t j, const double *a, const d
             }
             for (std::size_t ii = 0; ii < MR; ++ii) {
                 __builtin_memcpy(&c[(i0 + ii) * ldc + j0], &acc_v[ii], sizeof(V));
+            }
+            return;
+        }
+    }
+
+    if constexpr (UNROLL && !VEC) {
+        // the full-tile path below with #pragma unroll on the row / column loops
+        if (full) {
+            for (std::size_t kk = 0; kk < k; ++kk) {
+#pragma unroll
+                for (std::size_t ii = 0; ii < MR; ++ii) {
+                    a_r[ii] = a[(i0 + ii) * lda + kk];
+                }
+#pragma unroll
+                for (std::size_t jj = 0; jj < NR; ++jj) {
+                    b_r[jj] = b[kk * ldb + j0 + jj];
+                }
+#pragma unroll
+                for (std::size_t ii = 0; ii < MR; ++ii) {
+#pragma unroll
+                    for (std::size_t jj = 0; jj < NR; ++jj) {
+                        acc_r[ii][jj] += a_r[ii] * b_r[jj];
+                    }
+                }
+            }
+#pragma unroll
+            for (std::size_t ii = 0; ii < MR; ++ii) {
+#pragma unroll
+                for (std::size_t jj = 0; jj < NR; ++jj) {
+                    c[(i0 + ii) * ldc + j0 + jj] = acc_r[ii][jj];
+                }
             }
             return;
         }

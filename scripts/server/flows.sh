@@ -51,6 +51,16 @@ declare -A GB_DERIVED_FLOWS=(
   # whether unpinned threads alone cause its slower and more variable runtimes (same taskset core set)
   #   _nobind: OMP_PROC_BIND=false (overrides the flow's close binding; OMP_PLACES then has no effect)
   [omp_twin_nobind]="omp_twin|OMP_PROC_BIND=false"
+  # Transparent huge pages (S3 analysis): the nodes run THP in "madvise" mode, so the matrices (allocated through
+  # glibc malloc by every implementation: aligned_alloc, USM, PoCL buffers) sit on 4 KB pages. The glibc tunable makes
+  # malloc advise THP (madvise MADV_HUGEPAGE) for its allocations (glibc >= 2.35); nothing else changes.
+  #   _thp:    GLIBC_TUNABLES=glibc.malloc.hugetlb=1
+  [omp_twin_thp]="omp_twin|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
+  [acpp_omp_accel_thp]="acpp_omp_accel|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
+  [acpp_pocl_thp]="acpp_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
+  [dpcpp_native_thp]="dpcpp_native|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
+  [dpcpp_pocl_thp]="dpcpp_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
+  [opencl_pocl_thp]="opencl_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
 )
 
 flow_base() {  # <flow> -> flow whose build, modules and base environment are used

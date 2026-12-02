@@ -67,6 +67,19 @@ const ClStage stage_table[] = {
      "all flows (register spills of the 4 x 8 tile)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run<6, 8>, "-DRB_MR=6 -DRB_NR=8 -DRB_VEC=0"},
+    // regblock: traversal (rows_*) and #pragma unroll (unroll_*)
+    {"regblock", "rows_t4x8", "t4x8, one block row of tiles per work-item (j inner), work-group size 1",
+     "all flows (same traversal of the tiles in every implementation)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_rows<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0"},
+    {"regblock", "unroll_t4x8", "t4x8 with #pragma unroll on the row / column loops of full tiles",
+     "PoCL flows (accumulators in memory without unrolling)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1"},
+    {"regblock", "unroll_t8x4", "t8x4 with #pragma unroll on the row / column loops of full tiles",
+     "PoCL flows (accumulators in memory without unrolling)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run<8, 4>, "-DRB_MR=8 -DRB_NR=4 -DRB_VEC=0 -DRB_UNROLL=1"},
 #if BENCH_VEC_VARIANTS
     {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",
@@ -76,6 +89,14 @@ const ClStage stage_table[] = {
      "all flows (vectorization along j instead of k)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run<6, 8>, "-DRB_MR=6 -DRB_NR=8 -DRB_VEC=1"},
+    {"regblock", "rows_vec_j", "vec_j, one block row of tiles per work-item (j inner), work-group size 1",
+     "all flows (same traversal of the tiles in every implementation)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_rows<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=1"},
+    {"regblock", "unroll_vec_j", "vec_j with #pragma unroll on the row loops of full tiles",
+     "PoCL flows (accumulators in memory without unrolling)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=1 -DRB_UNROLL=1"},
 #endif
 };
 

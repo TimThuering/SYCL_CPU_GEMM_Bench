@@ -53,6 +53,16 @@ const SyclStage stage_table[] = {
     {"regblock", "t6x8", "tile 6 x 8 instead of 4 x 8 (scalar: 62 values; reference for vec_j_t6x8)",
      "all flows (register spills of the 4 x 8 tile)",
      kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<6, 8, false>},
+    // regblock: traversal (rows_*) and #pragma unroll (unroll_*)
+    {"regblock", "rows_t4x8", "t4x8, one block row of tiles per work-item (j inner), work-group size 1",
+     "all flows (same traversal of the tiles in every implementation)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_rows<4, 8, false>},
+    {"regblock", "unroll_t4x8", "t4x8 with #pragma unroll on the row / column loops of full tiles",
+     "PoCL flows (accumulators in memory without unrolling)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<4, 8, false, true>},
+    {"regblock", "unroll_t8x4", "t8x4 with #pragma unroll on the row / column loops of full tiles",
+     "PoCL flows (accumulators in memory without unrolling)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<8, 4, false, true>},
 #if BENCH_VEC_VARIANTS
     {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",
@@ -60,6 +70,12 @@ const SyclStage stage_table[] = {
     {"regblock", "vec_j_t6x8", "6 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",
      kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<6, 8, true>},
+    {"regblock", "rows_vec_j", "vec_j, one block row of tiles per work-item (j inner), work-group size 1",
+     "all flows (same traversal of the tiles in every implementation)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_rows<4, 8, true>},
+    {"regblock", "unroll_vec_j", "vec_j with #pragma unroll on the row loops of full tiles",
+     "PoCL flows (accumulators in memory without unrolling)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run<4, 8, true, true>},
 #endif
 };
 

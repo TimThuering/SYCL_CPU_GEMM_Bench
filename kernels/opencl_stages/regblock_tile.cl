@@ -1,6 +1,9 @@
-// Stage "regblock" (OpenCL reference), variants t<MR>x<NR> and vec_j*: the base kernel (regblock.cl) with
-// RB_MR, RB_NR instead of MR, NR and an optional vector path along j (RB_VEC = 1), as kernels/regblock_tile_body.hpp.
-// RB_MR, RB_NR, RB_VEC (0 / 1): passed as -D options per variant when the program is built. RB_VEC needs
+// Stage "regblock" (OpenCL reference), variants t<MR>x<NR>, vec_j*, unroll_*, rows_*: the base kernel (regblock.cl)
+// with RB_MR, RB_NR instead of MR, NR, an optional vector path along j (RB_VEC = 1) and optional #pragma unroll on
+// the row / column loops of full tiles (RB_UNROLL = 1), as kernels/regblock_tile_body.hpp. The tile code is the
+// function rb_tile(); gemm_regblock_tile computes one tile per work-item (global range {blocks_n, blocks_m}),
+// gemm_regblock_rows one whole block row per work-item (global range {blocks_m}, j inner, in order).
+// RB_MR, RB_NR, RB_VEC, RB_UNROLL (0 / 1): passed as -D options per variant when the program is built. RB_VEC needs
 // RB_NR in {2, 4, 8, 16} (OpenCL vector types).
 
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
@@ -8,11 +11,18 @@
 #define RB_CAT2(a, b) a##b
 #define RB_CAT(a, b) RB_CAT2(a, b)
 
-// Global range {blocks_n, blocks_m}: dimension 0 (fastest) = block column j, dimension 1 = block row i
-__kernel void gemm_regblock_tile(__global const double *a, __global const double *b, __global double *c,
-                                 ulong m, ulong n, ulong k, ulong lda, ulong ldb, ulong ldc) {
-    const size_t i = get_global_id(1);
-    const size_t j = get_global_id(0);
+#ifndef RB_UNROLL
+#define RB_UNROLL 0
+#endif
+#if RB_UNROLL
+#define RB_PRAGMA_UNROLL _Pragma("unroll")
+#else
+#define RB_PRAGMA_UNROLL
+#endif
+
+// Tile (i, j) of C: rows i * RB_MR ..., columns j * RB_NR ...
+static inline void rb_tile(size_t i, size_t j, __global const double *a, __global const double *b,
+                           __global double *c, ulong m, ulong n, ulong k, ulong lda, ulong ldb, ulong ldc) {
 
     // small arrays to be kept in registers
     double acc_r[RB_MR][RB_NR] = {{0.0}};
@@ -30,10 +40,12 @@ __kernel void gemm_regblock_tile(__global const double *a, __global const double
         for (size_t ii = 0; ii < RB_MR; ++ii) acc_v[ii] = (RB_CAT(double, RB_NR))(0.0);
         for (size_t kk = 0; kk < k; ++kk) {
             const RB_CAT(double, RB_NR) b_v = RB_CAT(vload, RB_NR)(0, &b[kk * ldb + j0]); // RB_NR contiguous doubles of B
+            RB_PRAGMA_UNROLL
             for (size_t ii = 0; ii < RB_MR; ++ii) {
                 acc_v[ii] += a[(i0 + ii) * lda + kk] * b_v;
             }
         }
+        RB_PRAGMA_UNROLL
         for (size_t ii = 0; ii < RB_MR; ++ii) {
             RB_CAT(vstore, RB_NR)(acc_v[ii], 0, &c[(i0 + ii) * ldc + j0]);
         }
@@ -45,17 +57,21 @@ __kernel void gemm_regblock_tile(__global const double *a, __global const double
         // no need for border checks
         for (size_t kk = 0; kk < k; ++kk) {
             // load a_r values
+            RB_PRAGMA_UNROLL
             for (size_t ii = 0; ii < RB_MR; ++ii) {
                     a_r[ii] = a[(i0 + ii) * lda + kk];
             }
 
             // load b_r values
+            RB_PRAGMA_UNROLL
             for (size_t jj = 0; jj < RB_NR; ++jj) {
                     b_r[jj] = b[kk * ldb + j0 + jj];
             }
 
             // a_r^T * b_r (outer product)
+            RB_PRAGMA_UNROLL
             for (size_t ii = 0; ii < RB_MR; ++ii) {
+                RB_PRAGMA_UNROLL
                 for (size_t jj = 0; jj < RB_NR; ++jj) {
                     acc_r[ii][jj] += a_r[ii] * b_r[jj];
                 }
@@ -63,7 +79,9 @@ __kernel void gemm_regblock_tile(__global const double *a, __global const double
         }
 
         // write back local result to c
+        RB_PRAGMA_UNROLL
         for (size_t ii = 0; ii < RB_MR; ++ii) {
+            RB_PRAGMA_UNROLL
             for (size_t jj = 0; jj < RB_NR; ++jj) {
                     c[(i0 + ii) * ldc + j0 + jj] = acc_r[ii][jj];
             }
@@ -101,5 +119,22 @@ __kernel void gemm_regblock_tile(__global const double *a, __global const double
                 }
             }
         }
+    }
+}
+
+// One tile per work-item. Global range {blocks_n, blocks_m}: dimension 0 (fastest) = block column j, dimension 1 =
+// block row i
+__kernel void gemm_regblock_tile(__global const double *a, __global const double *b, __global double *c,
+                                 ulong m, ulong n, ulong k, ulong lda, ulong ldb, ulong ldc) {
+    rb_tile(get_global_id(1), get_global_id(0), a, b, c, m, n, k, lda, ldb, ldc);
+}
+
+// One block row of tiles per work-item, j in order. Global range {blocks_m}, launched with work-group size 1
+__kernel void gemm_regblock_rows(__global const double *a, __global const double *b, __global double *c,
+                                 ulong m, ulong n, ulong k, ulong lda, ulong ldb, ulong ldc) {
+    const size_t i = get_global_id(0);
+    const size_t blocks_n = (n + RB_NR - 1) / RB_NR;
+    for (size_t j = 0; j < blocks_n; ++j) {
+        rb_tile(i, j, a, b, c, m, n, k, lda, ldb, ldc);
     }
 }
