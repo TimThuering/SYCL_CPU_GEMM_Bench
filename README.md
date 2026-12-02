@@ -113,12 +113,17 @@ are not built are skipped with a warning and listed in `campaign.json` (`flows_s
 ```bash
 scripts/local/pull_results.sh monte_cimone            # dry run
 scripts/local/pull_results.sh monte_cimone --apply    # all campaigns, or name single campaigns
-scripts/local/pull_results.sh monte_cimone --apply --artifacts   # + binaries / build logs / kept caches
+scripts/local/pull_results.sh monte_cimone --apply --artifacts <campaign> ...   # + binaries / build logs / kept caches
+scripts/local/pull_results.sh monte_cimone --apply --full        # walk finished campaigns again
 ```
 
 Sorted by the campaign tag into the analysis directory: `data/dev/S1_naive|S2_interchange|S3_regblock|S4_packed/`,
 `data/dev/<tag>/` (e.g. smoke) and `data/final/`. With `--artifacts`, the campaign's binary snapshot and kept caches
-go to `artifacts/<campaign>/` (`bin/`, `logs/`, `caches/`), e.g. for disassembly later. Nothing is ever deleted.
+go to `artifacts/<campaign>/` (`bin/`, `logs/`, `caches/`), e.g. for disassembly later; `--artifacts` needs the campaign
+names. A finished campaign is pulled once: after a complete pull, a marker (`.pull_complete`, `.pull_complete_artifacts`)
+with the SHA-256 of the server's `campaign.json` is stored in the local copy, and later pulls read only that
+`campaign.json` on the server and skip the campaign (running campaigns are walked every time; `--full` ignores the
+markers). Nothing is ever deleted, the server is only read, and local files newer than the server's copy are kept.
 
 ## Flows and machines
 
