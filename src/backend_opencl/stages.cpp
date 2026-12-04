@@ -80,6 +80,23 @@ const ClStage stage_table[] = {
      "PoCL flows (accumulators in memory without unrolling)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run<8, 4>, "-DRB_MR=8 -DRB_NR=4 -DRB_VEC=0 -DRB_UNROLL=1"},
+    // regblock: column traversal (cols_*), k loop not vectorized (novk_*)
+    {"regblock", "cols_t4x8", "t4x8 with work-groups of one whole tile column (nd_range local {blocks_m, 1})",
+     "all flows (same traversal: B strip reused per column)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0"},
+    {"regblock", "cols_unroll_t4x8", "unroll_t4x8 with work-groups of one whole tile column",
+     "all flows (same traversal: B strip reused per column)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1"},
+    {"regblock", "novk_unroll_t4x8", "unroll_t4x8, k loop not vectorized (#pragma clang loop vectorize(disable))",
+     "ACpp flows (k-vectorization of the scalar tile)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1 -DRB_NOVK=1"},
+    {"regblock", "cols_novk_unroll_t4x8", "novk_unroll_t4x8 with work-groups of one whole tile column (combination)",
+     "ACpp flows (PoCL OpenCL behaviour: scalar tile, column walk)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1 -DRB_NOVK=1"},
 #if BENCH_VEC_VARIANTS
     {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",
@@ -97,6 +114,10 @@ const ClStage stage_table[] = {
      "PoCL flows (accumulators in memory without unrolling)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=1 -DRB_UNROLL=1"},
+    {"regblock", "cols_vec_j", "vec_j with work-groups of one whole tile column",
+     "all flows (same traversal: B strip reused per column)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=1"},
 #endif
 };
 

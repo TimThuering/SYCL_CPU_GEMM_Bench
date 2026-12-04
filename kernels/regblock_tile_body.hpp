@@ -12,6 +12,9 @@
 //   UNROLL = true: the same code for full tiles, with #pragma unroll on the loops over the MR rows and NR columns
 //                (constant trip counts); a hint for implementations that do not unroll on their own (PoCL's kernel
 //                compiler keeps the accumulators in memory otherwise). Border tiles and UNROLL = false: unchanged.
+//   NOVK = true (only with UNROLL, scalar): additionally #pragma clang loop vectorize(disable) on the k loop of full
+//                tiles, so a compiler cannot vectorize along k (AdaptiveCpp does: ordered reductions); the tile stays
+//                scalar as in PoCL's OpenCL C path.
 
 #include <cstddef>
 
@@ -25,7 +28,7 @@ template <> struct vec_double_t<8> { typedef double type __attribute__((vector_s
 template <> struct vec_double_t<16> { typedef double type __attribute__((vector_size(16 * sizeof(double)))); };
 template <std::size_t N> using vec_double = typename vec_double_t<N>::type;
 
-template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false>
+template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false, bool NOVK = false>
 inline void regblock_tile(std::size_t i, std::size_t j, const double *a, const double *b, double *c,
                           std::size_t m, std::size_t n, std::size_t k, std::size_t lda, std::size_t ldb,
                           std::size_t ldc) {
@@ -68,6 +71,39 @@ inline void regblock_tile(std::size_t i, std::size_t j, const double *a, const d
             }
             for (std::size_t ii = 0; ii < MR; ++ii) {
                 __builtin_memcpy(&c[(i0 + ii) * ldc + j0], &acc_v[ii], sizeof(V));
+            }
+            return;
+        }
+    }
+
+    static_assert(!NOVK || (UNROLL && !VEC), "NOVK only with the unrolled scalar tile");
+    if constexpr (NOVK) {
+        // the unrolled full-tile path below, k loop not vectorized
+        if (full) {
+#pragma clang loop vectorize(disable)
+            for (std::size_t kk = 0; kk < k; ++kk) {
+#pragma unroll
+                for (std::size_t ii = 0; ii < MR; ++ii) {
+                    a_r[ii] = a[(i0 + ii) * lda + kk];
+                }
+#pragma unroll
+                for (std::size_t jj = 0; jj < NR; ++jj) {
+                    b_r[jj] = b[kk * ldb + j0 + jj];
+                }
+#pragma unroll
+                for (std::size_t ii = 0; ii < MR; ++ii) {
+#pragma unroll
+                    for (std::size_t jj = 0; jj < NR; ++jj) {
+                        acc_r[ii][jj] += a_r[ii] * b_r[jj];
+                    }
+                }
+            }
+#pragma unroll
+            for (std::size_t ii = 0; ii < MR; ++ii) {
+#pragma unroll
+                for (std::size_t jj = 0; jj < NR; ++jj) {
+                    c[(i0 + ii) * ldc + j0 + jj] = acc_r[ii][jj];
+                }
             }
             return;
         }

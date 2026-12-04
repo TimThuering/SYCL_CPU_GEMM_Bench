@@ -8,6 +8,7 @@
 #   dpcpp_native     dpcpp/7.1.0_nativecpu         DPC++ native_cpu (Vecz)           Native CPU pool, not pinned
 #   dpcpp_native_novecz  dpcpp/7.1.0_nativecpu     DPC++ native_cpu, Vecz off        Native CPU pool, not pinned
 #   dpcpp_pocl       dpcpp/7.1.0_nativecpu_pocl    DPC++ spir64 (JIT by PoCL)        PoCL pthread, POCL_AFFINITY
+#   dpcpp_pocl_fma   dpcpp/7.1.0_nativecpu_pocl    as dpcpp_pocl, -ffp-contract=fast PoCL pthread, POCL_AFFINITY
 #   omp_twin         llvm/21.1.8                   clang++, SYCL_IMPL=none           OpenMP threads, pinned
 #   opencl_pocl      pocl/7.2_pthread              clang++, SYCL_IMPL=none_opencl    PoCL pthread, POCL_AFFINITY
 #                                                  (kernels: OpenCL C, JIT by PoCL)
@@ -19,7 +20,8 @@
 # Fixes that only need a different run-time environment are DERIVED flows (below): same binary and modules
 # as their base flow, plus extra environment variables; nothing is built for them.
 
-GB_ALL_FLOWS="acpp_omp_accel acpp_omp_libonly acpp_generic acpp_pocl dpcpp_native dpcpp_native_novecz dpcpp_pocl omp_twin opencl_pocl"
+GB_ALL_FLOWS="acpp_omp_accel acpp_omp_libonly acpp_generic acpp_pocl dpcpp_native dpcpp_native_novecz dpcpp_pocl"
+GB_ALL_FLOWS+=" dpcpp_pocl_fma omp_twin opencl_pocl"
 
 # Derived flows: [name]="<base flow>|VAR=value VAR2=value" (values without spaces). Usable everywhere a flow
 # name is (machine profile GB_FLOWS, campaign FLOWS, run_one.sh); the results are stored under the derived name.
@@ -60,6 +62,9 @@ declare -A GB_DERIVED_FLOWS=(
   [acpp_pocl_thp]="acpp_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
   [dpcpp_native_thp]="dpcpp_native|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
   [dpcpp_pocl_thp]="dpcpp_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
+  # acpp_pocl's cap at ~65 GF/s in S3 (rows / vec_j): PoCL's thread pinning off (POCL_AFFINITY=1 in the base flow)
+  #   _noaff:  POCL_AFFINITY=0
+  [acpp_pocl_noaff]="acpp_pocl|POCL_AFFINITY=0"
   [opencl_pocl_thp]="opencl_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
 )
 
@@ -87,7 +92,7 @@ flow_modules() {  # <flow> -> module names
     acpp_omp_accel|acpp_omp_libonly|acpp_generic) echo acpp/88ae0ef_omp ;;
     acpp_pocl) echo acpp/88ae0ef_omp_pocl ;;
     dpcpp_native|dpcpp_native_novecz) echo dpcpp/7.1.0_nativecpu ;;
-    dpcpp_pocl) echo dpcpp/7.1.0_nativecpu_pocl ;;
+    dpcpp_pocl|dpcpp_pocl_fma) echo dpcpp/7.1.0_nativecpu_pocl ;;
     omp_twin) echo llvm/21.1.8 ;;
     opencl_pocl) echo pocl/7.2_pthread ;;
   esac
@@ -122,6 +127,9 @@ flow_cmake_args() {  # <flow> (derived flows: the base flow's options)
                                        "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch -mllvm -sycl-native-cpu-no-vecz") ;;
     # spir64: kernels are compiled by PoCL at run time (ISA fixed by the PoCL build); host code native ISA
     dpcpp_pocl)       FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=spir64 "-DARCH_FLAGS=$arch") ;;
+    # FP contraction (fused multiply-add): the DPC++ SPIR-V path emits separate fmul + fadd by default (F-S1-05)
+    dpcpp_pocl_fma)   FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=spir64 "-DARCH_FLAGS=$arch"
+                                       "-DSYCL_EXTRA_FLAGS=-ffp-contract=fast") ;;
     omp_twin)         FLOW_CMAKE_ARGS=(-DCMAKE_CXX_COMPILER=clang++ -DSYCL_IMPL=none "-DARCH_FLAGS=$arch") ;;
     # OpenCL headers from $POCL_ROOT/include, loader libOpenCL (system on peak, module on blade)
     opencl_pocl)      FLOW_CMAKE_ARGS=(-DCMAKE_CXX_COMPILER=clang++ -DSYCL_IMPL=none_opencl "-DARCH_FLAGS=$arch") ;;
@@ -143,8 +151,8 @@ flow_run_env() {  # <flow> <threads> <cache_dir>
       export POCL_DEVICES=pthread POCL_CPU_MAX_CU_COUNT=$t POCL_AFFINITY=1 POCL_CACHE_DIR=$cache/pocl ;;
     dpcpp_native|dpcpp_native_novecz)
       export ONEAPI_DEVICE_SELECTOR=native_cpu:cpu SYCL_NATIVE_CPU_HOST_THREADS=$t ;;
-    dpcpp_pocl|opencl_pocl)
-      if [ "$f" = dpcpp_pocl ]; then export ONEAPI_DEVICE_SELECTOR=opencl:cpu; fi
+    dpcpp_pocl|dpcpp_pocl_fma|opencl_pocl)
+      if [ "$f" != opencl_pocl ]; then export ONEAPI_DEVICE_SELECTOR=opencl:cpu; fi
       export POCL_DEVICES=pthread POCL_CPU_MAX_CU_COUNT=$t POCL_AFFINITY=1 POCL_CACHE_DIR=$cache/pocl ;;
   esac
   # derived flow: extra variables last, so they can also override the base flow's settings

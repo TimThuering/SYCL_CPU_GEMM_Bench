@@ -54,6 +54,25 @@ const OmpStage stage_table[] = {
     {"regblock", "unroll_t8x4", "t8x4 with #pragma unroll on the row / column loops of full tiles",
      "PoCL flows (accumulators in memory without unrolling)",
      kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<8, 4, false, true>},
+    // regblock: column traversal (cols_*), k loop not vectorized (novk_*)
+    {"regblock", "cols_t4x8", "t4x8, static loop over the block columns, i inner (= one tile column per thread chunk)",
+     "all flows (same traversal: B strip reused per column)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols<4, 8, false, false, false>},
+    {"regblock", "cols_unroll_t4x8", "unroll_t4x8, static loop over the block columns, i inner",
+     "all flows (same traversal: B strip reused per column)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols<4, 8, false, true, false>},
+    {"regblock", "novk_unroll_t4x8", "unroll_t4x8, k loop not vectorized (#pragma clang loop vectorize(disable))",
+     "ACpp flows (k-vectorization of the scalar tile)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<4, 8, false, true, true>},
+    {"regblock", "cols_novk_unroll_t4x8", "novk_unroll_t4x8, static loop over the block columns, i inner (combination)",
+     "ACpp flows (PoCL OpenCL behaviour: scalar tile, column walk)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols<4, 8, false, true, true>},
+    {"regblock", "rows_s1_vec_j", "rows_vec_j with schedule(static, 1) over the block rows (twin only)",
+     "diagnostic: neighbouring rows at the same time, no load balancing",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_rows_s1<4, 8, true>},
+    {"regblock", "rows_dyn4_vec_j", "rows_vec_j with schedule(dynamic, 4) over the block rows (twin only)",
+     "diagnostic: load balancing in blocks of 4 rows",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_rows_dyn4<4, 8, true>},
 #if BENCH_VEC_VARIANTS
     {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",
@@ -70,6 +89,9 @@ const OmpStage stage_table[] = {
     {"regblock", "unroll_vec_j", "vec_j with #pragma unroll on the row loops of full tiles",
      "PoCL flows (accumulators in memory without unrolling)",
      kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run<4, 8, true, true>},
+    {"regblock", "cols_vec_j", "vec_j, static loop over the block columns, i inner",
+     "all flows (same traversal: B strip reused per column)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols<4, 8, true, false, false>},
 #endif
 };
 

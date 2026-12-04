@@ -6,6 +6,10 @@
 // block rows (counterpart of the SYCL nd_range over block rows).
 // rows_dyn_*: run_rows_dyn(): as rows_*, but dynamic schedule (one block row at a time, in order), like PoCL hands out
 // work-groups; diagnostic of the OpenMP twin only (no SYCL counterpart).
+// rows_s1_* / rows_dyn4_*: schedule(static, 1) / schedule(dynamic, 4) over the block rows (diagnostics: neighbouring
+// rows at the same time without balancing / balancing in blocks of 4 rows).
+// cols_*: run_cols(): one block column of tiles per loop iteration (i inner, in order), static schedule over the block
+// columns (counterpart of the SYCL work-groups of one tile column). novk_*: k loop not vectorized (NOVK).
 
 #include <cstddef>
 
@@ -16,7 +20,7 @@
 namespace kernels::omp::regblock_tile {
     inline std::size_t workspace_bytes(const bench::Problem &) { return 0; }
 
-    template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false>
+    template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false, bool NOVK = false>
     inline void run(const GemmArgs &g) {
         const double *a = g.a;
         const double *b = g.b;
@@ -29,7 +33,7 @@ namespace kernels::omp::regblock_tile {
 #pragma omp parallel for collapse(2) schedule(static)
         for (std::size_t i = 0; i < blocks_m; ++i) {
             for (std::size_t j = 0; j < blocks_n; ++j) {
-                gemm::regblock_tile<MR, NR, VEC, UNROLL>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
+                gemm::regblock_tile<MR, NR, VEC, UNROLL, NOVK>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
             }
         }
     }
@@ -66,6 +70,60 @@ namespace kernels::omp::regblock_tile {
         for (std::size_t i = 0; i < blocks_m; ++i) {
             for (std::size_t j = 0; j < blocks_n; ++j) {
                 gemm::regblock_tile<MR, NR, VEC>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
+            }
+        }
+    }
+
+    template <std::size_t MR, std::size_t NR, bool VEC>
+    inline void run_rows_s1(const GemmArgs &g) {
+        const double *a = g.a;
+        const double *b = g.b;
+        double *c = g.c;
+        const std::size_t m = g.m, n = g.n, k = g.k;
+        const std::size_t lda = g.lda, ldb = g.ldb, ldc = g.ldc;
+
+        const std::size_t blocks_m = (m + MR - 1) / MR;
+        const std::size_t blocks_n = (n + NR - 1) / NR;
+#pragma omp parallel for schedule(static, 1)
+        for (std::size_t i = 0; i < blocks_m; ++i) {
+            for (std::size_t j = 0; j < blocks_n; ++j) {
+                gemm::regblock_tile<MR, NR, VEC>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
+            }
+        }
+    }
+
+    template <std::size_t MR, std::size_t NR, bool VEC>
+    inline void run_rows_dyn4(const GemmArgs &g) {
+        const double *a = g.a;
+        const double *b = g.b;
+        double *c = g.c;
+        const std::size_t m = g.m, n = g.n, k = g.k;
+        const std::size_t lda = g.lda, ldb = g.ldb, ldc = g.ldc;
+
+        const std::size_t blocks_m = (m + MR - 1) / MR;
+        const std::size_t blocks_n = (n + NR - 1) / NR;
+#pragma omp parallel for schedule(dynamic, 4)
+        for (std::size_t i = 0; i < blocks_m; ++i) {
+            for (std::size_t j = 0; j < blocks_n; ++j) {
+                gemm::regblock_tile<MR, NR, VEC>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
+            }
+        }
+    }
+
+    template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false, bool NOVK = false>
+    inline void run_cols(const GemmArgs &g) {
+        const double *a = g.a;
+        const double *b = g.b;
+        double *c = g.c;
+        const std::size_t m = g.m, n = g.n, k = g.k;
+        const std::size_t lda = g.lda, ldb = g.ldb, ldc = g.ldc;
+
+        const std::size_t blocks_m = (m + MR - 1) / MR;
+        const std::size_t blocks_n = (n + NR - 1) / NR;
+#pragma omp parallel for schedule(static)
+        for (std::size_t j = 0; j < blocks_n; ++j) {
+            for (std::size_t i = 0; i < blocks_m; ++i) {
+                gemm::regblock_tile<MR, NR, VEC, UNROLL, NOVK>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
             }
         }
     }
