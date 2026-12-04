@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One benchmark run of one flow: loads the flow's modules, sets its run-time environment for t threads,
-# confines the process to the first t cores (taskset) and calls gemm_bench.
+# confines the process to the first t cores (machine profile: taskset, or a Slurm job step on ipvs-epyc1) and calls
+# gemm_bench.
 #
 #   bash src/scripts/server/run_one.sh <flow> <threads> <out.json> [gemm_bench options ...]
 #   e.g. run_one.sh acpp_omp_accel 64 /tmp/r.json -s naive --size 1000
@@ -34,7 +35,9 @@ fi
   flow_load "$flow"
   flow_run_env "$flow" "$threads" "$cache"
   if [ -n "$keep" ]; then export POCL_LEAVE_KERNEL_COMPILER_TEMP_FILES=1; fi
+  # CPU confinement of the machine profile (default: taskset to the first t cores, see env.sh)
+  gb_launcher "$threads" || { echo "error: no CPU set for $threads threads on $GB_MACHINE" >&2; exit 3; }
   # SIGTERM at the timeout, SIGKILL 60 s later if the process does not end
-  exec timeout --kill-after=60 "${GB_RUN_TIMEOUT:-3600}" taskset -c "$(gb_cpu_list "$threads")" \
+  exec timeout --kill-after=60 "${GB_RUN_TIMEOUT:-3600}" "${GB_LAUNCH[@]}" \
        "$bin" "$@" --label "$flow" -q -o "$out"
 )

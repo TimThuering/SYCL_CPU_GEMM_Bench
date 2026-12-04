@@ -146,6 +146,25 @@ are full flows with their own build (like `dpcpp_native_novecz`).
 
 Every run is confined to the first t cores with `taskset`; JIT and kernel caches go to a fresh
 temporary directory per run (the cold iteration always includes the kernel compilation).
-Definitions: `scripts/server/flows.sh`. Machines (`scripts/server/machines/`): `peak` (SG2044) and `blade`
-(SG2042), detected from the host name; a new machine = a new profile (partition, module tree, thread counts,
+Definitions: `scripts/server/flows.sh`. Machines (`scripts/server/machines/`): `peak` (SG2044), `blade`
+(SG2042) and `epyc7742` (ipvs-epyc1, x86 comparison: socket 0 only, runs from a server-local scratch copy),
+detected from the host name; a new machine = a new profile (partition, module tree, thread counts,
 ISA flags, flow list).
+
+### Machines with a scratch working copy (ipvs-epyc1)
+
+The working copy lies on server-local scratch that cannot be mounted locally; the NAS benchmark directory
+(`~/scripts/SYCL_RISC_V_Project/GEMM_Benchmark`) is the exchange point. The sources are synced to the NAS as usual
+(`sync_to_server.sh`); jobs are submitted from the NAS directory with the `nas_*` wrappers, which copy the NAS sources to
+scratch at the start of every job, run `build.sh` / `campaign.sh` there and copy back only build logs and campaign
+results (`scripts/server/nas.sh`):
+
+```bash
+cd ~/scripts/SYCL_RISC_V_Project/GEMM_Benchmark
+B=$(sbatch --parsable src/scripts/server/nas_build.sbatch [flow ...])
+sbatch --dependency=afterany:$B src/scripts/server/nas_campaign.sbatch src/scripts/server/campaigns/smoke.sh
+sbatch src/scripts/server/nas_export.sbatch [--artifacts] <campaign> ...   # export again / binaries + kept caches
+```
+
+All jobs take the node exclusively (one job at a time on the scratch copy). A campaign exports its results at the end
+and 5 minutes before its walltime.

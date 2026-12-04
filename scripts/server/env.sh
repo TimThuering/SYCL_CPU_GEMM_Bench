@@ -21,6 +21,7 @@ if [ -z "${GB_MACHINE:-}" ]; then
   case "$(hostname -s)" in
     mc-peak-*)  GB_MACHINE=peak ;;
     mc-blade-*) GB_MACHINE=blade ;;
+    ipvs-epyc1) GB_MACHINE=epyc7742 ;;
     *) die "unknown host $(hostname -s): run on a compute node, or set GB_MACHINE" ;;
   esac
 fi
@@ -28,7 +29,12 @@ fi
 GB_BUILD=$GB_BUILD_ROOT/$GB_MACHINE
 
 # Environment modules
-type module >/dev/null 2>&1 || source /usr/share/Modules/init/bash
+if ! type module >/dev/null 2>&1; then
+  for f in /usr/share/Modules/init/bash /etc/profile.d/modules.sh; do
+    if [ -f "$f" ]; then source "$f"; break; fi
+  done
+fi
+type module >/dev/null 2>&1 || die "no module command on $(hostname -s)"
 
 # -march string for the AOT flows from the ISA string in /proc/cpuinfo, keeping only the extensions
 # the clang in PATH accepts. gb_native_march vec|novec (novec: without V and all zv* extensions).
@@ -47,6 +53,13 @@ gb_native_march() {
   s=$base
   for e in "${exts[@]}"; do march_ok "${s}_$e" && s="${s}_$e"; done
   echo "-march=$s"
+}
+
+# Command prefix that confines one benchmark process to t threads' CPUs -> array GB_LAUNCH (used by run_one.sh).
+# Default: taskset to gb_cpu_list of the machine profile; a profile may redefine it (e.g. a Slurm job step).
+gb_launcher() {  # <threads>
+  local l; l=$(gb_cpu_list "$1") || return 1
+  GB_LAUNCH=(taskset -c "$l")
 }
 
 source "$GB_SERVER_DIR/machines/$GB_MACHINE.sh"
