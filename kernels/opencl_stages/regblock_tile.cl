@@ -4,7 +4,9 @@
 // function rb_tile(); gemm_regblock_tile computes one tile per work-item (global range {blocks_n, blocks_m}),
 // gemm_regblock_rows one whole block row per work-item (global range {blocks_m}, j inner, in order).
 // RB_NOVK = 1 adds #pragma clang loop vectorize(disable) on the k loop of full scalar tiles (NOVK in the C++ body).
-// RB_MR, RB_NR, RB_VEC, RB_UNROLL, RB_NOVK (0 / 1): passed as -D options per variant when the program is built.
+// RB_FC = 1 adds #pragma clang fp contract(fast) to the full scalar tile (FC in the C++ body; PoCL accepts only -cl-*
+// build options, and none of them changes the contraction).
+// RB_MR, RB_NR, RB_VEC, RB_UNROLL, RB_NOVK, RB_FC (0 / 1): passed as -D options per variant when the program is built.
 // RB_VEC needs RB_NR in {2, 4, 8, 16} (OpenCL vector types).
 
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
@@ -28,6 +30,15 @@
 #define RB_PRAGMA_NOVK _Pragma("clang loop vectorize(disable)")
 #else
 #define RB_PRAGMA_NOVK
+#endif
+
+#ifndef RB_FC
+#define RB_FC 0
+#endif
+#if RB_FC
+#define RB_PRAGMA_FC _Pragma("clang fp contract(fast)")
+#else
+#define RB_PRAGMA_FC
 #endif
 
 // Tile (i, j) of C: rows i * RB_MR ..., columns j * RB_NR ...
@@ -64,6 +75,7 @@ static inline void rb_tile(size_t i, size_t j, __global const double *a, __globa
 #endif
 
     if (full) {
+        RB_PRAGMA_FC
         // no need for border checks
         RB_PRAGMA_NOVK
         for (size_t kk = 0; kk < k; ++kk) {

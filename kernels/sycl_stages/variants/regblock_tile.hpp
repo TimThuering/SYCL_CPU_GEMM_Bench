@@ -9,6 +9,7 @@
 // ({blocks_m, 1}; capped at the device's maximum work-group size): every implementation executes the tiles of a
 // column one after another on one thread (PoCL's own choice for the OpenCL launch at N=1000), so the B strip of the
 // column is reused from cache. novk_*: k loop not vectorized (NOVK).
+// fc_*: fast floating-point contraction in the tile (FC, as AdaptiveCpp's default -ffp-contract=fast).
 
 #include <sycl/sycl.hpp>
 
@@ -56,7 +57,7 @@ namespace kernels::regblock_tile {
         });
     }
 
-    template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false, bool NOVK = false>
+    template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false, bool NOVK = false, bool FC = false>
     inline void run_cols(sycl::queue &q, const GemmArgs &g) {
         const double *a = g.a;
         const double *b = g.b;
@@ -69,7 +70,7 @@ namespace kernels::regblock_tile {
         const std::size_t dev_max = q.get_device().get_info<sycl::info::device::max_work_group_size>();
         const std::size_t wg_i = gemm::largest_divisor_at_most(blocks_m, dev_max);  // whole column if allowed
         q.parallel_for(sycl::nd_range<2>{{blocks_m, blocks_n}, {wg_i, 1}}, [=](sycl::nd_item<2> it) {
-            gemm::regblock_tile<MR, NR, VEC, UNROLL, NOVK>(it.get_global_id(0), it.get_global_id(1), a, b, c, m, n, k,
+            gemm::regblock_tile<MR, NR, VEC, UNROLL, NOVK, FC>(it.get_global_id(0), it.get_global_id(1), a, b, c, m, n, k,
                                                            lda, ldb, ldc);
         });
     }

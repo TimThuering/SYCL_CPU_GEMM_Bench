@@ -10,6 +10,7 @@
 // rows at the same time without balancing / balancing in blocks of 4 rows).
 // cols_*: run_cols(): one block column of tiles per loop iteration (i inner, in order), static schedule over the block
 // columns (counterpart of the SYCL work-groups of one tile column). novk_*: k loop not vectorized (NOVK).
+// fc_*: fast floating-point contraction in the tile (FC, as AdaptiveCpp's default -ffp-contract=fast).
 
 #include <cstddef>
 
@@ -110,7 +111,7 @@ namespace kernels::omp::regblock_tile {
         }
     }
 
-    template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false, bool NOVK = false>
+    template <std::size_t MR, std::size_t NR, bool VEC, bool UNROLL = false, bool NOVK = false, bool FC = false>
     inline void run_cols(const GemmArgs &g) {
         const double *a = g.a;
         const double *b = g.b;
@@ -123,7 +124,7 @@ namespace kernels::omp::regblock_tile {
 #pragma omp parallel for schedule(static)
         for (std::size_t j = 0; j < blocks_n; ++j) {
             for (std::size_t i = 0; i < blocks_m; ++i) {
-                gemm::regblock_tile<MR, NR, VEC, UNROLL, NOVK>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
+                gemm::regblock_tile<MR, NR, VEC, UNROLL, NOVK, FC>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
             }
         }
     }

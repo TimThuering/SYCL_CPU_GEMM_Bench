@@ -97,6 +97,10 @@ const ClStage stage_table[] = {
      "ACpp flows (PoCL OpenCL behaviour: scalar tile, column walk)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1 -DRB_NOVK=1"},
+    {"regblock", "fc_cols_novk_unroll_t4x8", "cols_novk_unroll_t4x8 with fast FP contraction in the tile (#pragma clang fp contract(fast))",
+     "opencl_pocl (clang's default contraction for OpenCL C is fmuladd: no SLP vectorization of the tile)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1 -DRB_NOVK=1 -DRB_FC=1"},
 #if BENCH_VEC_VARIANTS
     {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",

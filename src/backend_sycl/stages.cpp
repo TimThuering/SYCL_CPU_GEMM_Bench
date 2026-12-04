@@ -76,6 +76,9 @@ const SyclStage stage_table[] = {
     {"regblock", "cols_novk_unroll_t4x8", "novk_unroll_t4x8 with work-groups of one whole tile column (combination)",
      "ACpp flows (PoCL OpenCL behaviour: scalar tile, column walk)",
      kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_cols<4, 8, false, true, true>},
+    {"regblock", "fc_cols_novk_unroll_t4x8", "cols_novk_unroll_t4x8 with fast FP contraction in the tile (#pragma clang fp contract(fast))",
+     "omp_twin, PoCL flows (AdaptiveCpp compiles with -ffp-contract=fast by default)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_cols<4, 8, false, true, true, true>},
 #if BENCH_VEC_VARIANTS
     {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",

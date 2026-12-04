@@ -65,6 +65,9 @@ declare -A GB_DERIVED_FLOWS=(
   # acpp_pocl's cap at ~65 GF/s in S3 (rows / vec_j): PoCL's thread pinning off (POCL_AFFINITY=1 in the base flow)
   #   _noaff:  POCL_AFFINITY=0
   [acpp_pocl_noaff]="acpp_pocl|POCL_AFFINITY=0"
+  # acpp_generic faster than acpp_omp_accel with the identical hot loop (S3_g): run-time specialization of the JIT
+  #   _adapt0: ACPP_ADAPTIVITY_LEVEL=0 (no specialization on launch values such as the work-group size)
+  [acpp_generic_adapt0]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=0"
   [opencl_pocl_thp]="opencl_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
 )
 
