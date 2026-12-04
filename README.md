@@ -118,7 +118,9 @@ scripts/local/pull_results.sh monte_cimone --apply --full        # walk finished
 ```
 
 Sorted by the campaign tag into the analysis directory: `data/dev/S1_naive|S2_interchange|S3_regblock|S4_packed/`,
-`data/dev/<tag>/` (e.g. smoke) and `data/final/`. With `--artifacts`, the campaign's binary snapshot and kept caches
+`data/dev/<tag>/` (e.g. smoke) and `data/final/`; a target with `TARGET_DATA[<target>]=<name>` in
+`targets.local.sh` (another machine, e.g. `ipvs_epyc1` -> `x86_epyc7742`) the same way below `data/<name>/` and
+`artifacts/<name>/`. With `--artifacts`, the campaign's binary snapshot and kept caches
 go to `artifacts/<campaign>/` (`bin/`, `logs/`, `caches/`), e.g. for disassembly later; `--artifacts` needs the campaign
 names. A finished campaign is pulled once: after a complete pull, a marker (`.pull_complete`, `.pull_complete_artifacts`)
 with the SHA-256 of the server's `campaign.json` is stored in the local copy, and later pulls read only that

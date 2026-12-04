@@ -5,6 +5,9 @@
 #   S1 .. S4  -> $ANALYSIS_DIR/data/dev/S1_naive | S2_interchange | S3_regblock | S4_packed/<campaign>/
 #   final     -> $ANALYSIS_DIR/data/final/<campaign>/
 #   other     -> $ANALYSIS_DIR/data/dev/<tag>/<campaign>/     (e.g. smoke)
+# A target with TARGET_DATA[<target>]=<name> in targets.local.sh (other machines, e.g. x86) is sorted the same way
+# below $ANALYSIS_DIR/data/<name>/ and $ANALYSIS_DIR/artifacts/<name>/ instead, so its results never mix with the
+# ones of the targets without it.
 #
 #   scripts/local/pull_results.sh <target> [--apply] [--full] [--artifacts campaign ...] [campaign ...]
 #
@@ -33,7 +36,7 @@ for a in "$@"; do
     --apply) apply=1 ;;
     --artifacts) artifacts=1 ;;
     --full) full=1 ;;
-    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     -*) die "unknown option $a" ;;
     *) if [ -z "$target" ]; then target=$a; else only+=("$a"); fi ;;
   esac
@@ -50,6 +53,14 @@ results=$SERVER_DIR/results
 analysis_root=$(realpath -e -- "$ANALYSIS_DIR")
 [ "$analysis_root" != "/" ] && [ "$analysis_root" != "$(realpath -e -- "$HOME")" ] ||
   die "ANALYSIS_DIR must be a dedicated directory, not $analysis_root"
+
+# Per-target data root (TARGET_DATA in targets.local.sh, optional): data/<name>/..., artifacts/<name>/...
+data_name=""
+if declare -p TARGET_DATA > /dev/null 2>&1; then data_name=${TARGET_DATA[$target]:-}; fi
+[ -z "$data_name" ] || [[ $data_name =~ ^[A-Za-z0-9_-]+$ ]] || die "invalid TARGET_DATA[$target]='$data_name'"
+data_rel=data${data_name:+/$data_name}
+art_rel=artifacts${data_name:+/$data_name}
+[ -z "$data_name" ] || echo "target $target: results -> $data_rel/, artifacts -> $art_rel/"
 
 CAMPAIGN_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}_[A-Za-z0-9]+_[A-Za-z0-9-]+$'
 
@@ -127,27 +138,27 @@ dry=(--dry-run); [ "$apply" = 1 ] && dry=()
 skipped=0
 for c in "${campaigns[@]}"; do
   state=""; if finished "$c"; then state=$(server_state "$c"); fi
-  dest=$ANALYSIS_DIR/data/$(subdir_for "$c")/$c
+  dest=$ANALYSIS_DIR/$data_rel/$(subdir_for "$c")/$c
   if is_complete "$dest/.pull_complete" "$state"; then
     skipped=$((skipped + 1))
   else
     n=$(pull "$results/$c" "$dest")
     status=running; [ -n "$state" ] && status=finished
-    echo "  $c -> data/$(subdir_for "$c")/$c  ($n new or changed files, $status)"
+    echo "  $c -> $data_rel/$(subdir_for "$c")/$c  ($n new or changed files, $status)"
     mark "$dest/.pull_complete" "$state" "$dest/campaign.json"
   fi
 
   if [ "$artifacts" = 1 ]; then
-    adest=$ANALYSIS_DIR/artifacts/$c
+    adest=$ANALYSIS_DIR/$art_rel/$c
     if is_complete "$adest/.pull_complete_artifacts" "$state"; then
-      echo "      artifacts/$c: complete, skipped"
+      echo "      $art_rel/$c: complete, skipped"
       continue
     fi
     for src in "$SERVER_DIR/artifacts/$c" "$SERVER_DIR/caches/$c"; do
       [ -d "$src" ] || continue
       sub=""; [[ $src == */caches/* ]] && sub=caches
       n=$(pull "$src" "$adest${sub:+/$sub}")
-      echo "      + ${src#"$SERVER_DIR"/} -> artifacts/$c${sub:+/$sub}  ($n new or changed files)"
+      echo "      + ${src#"$SERVER_DIR"/} -> $art_rel/$c${sub:+/$sub}  ($n new or changed files)"
     done
     if [ -d "$adest" ]; then mark "$adest/.pull_complete_artifacts" "$state"; fi
   fi
