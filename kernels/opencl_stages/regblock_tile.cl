@@ -6,7 +6,9 @@
 // RB_NOVK = 1 adds #pragma clang loop vectorize(disable) on the k loop of full scalar tiles (NOVK in the C++ body).
 // RB_FC = 1 adds #pragma clang fp contract(fast) to the full scalar tile (FC in the C++ body; PoCL accepts only -cl-*
 // build options, and none of them changes the contraction).
-// RB_MR, RB_NR, RB_VEC, RB_UNROLL, RB_NOVK, RB_FC (0 / 1): passed as -D options per variant when the program is built.
+// RB_NOBR = 1 (with RB_NOVK): the full scalar tile without the b_r array, B loaded directly (NOBR in the C++ body).
+// RB_MR, RB_NR, RB_VEC, RB_UNROLL, RB_NOVK, RB_FC, RB_NOBR (0 / 1): passed as -D options per variant when the program
+// is built.
 // RB_VEC needs RB_NR in {2, 4, 8, 16} (OpenCL vector types).
 
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
@@ -41,6 +43,10 @@
 #define RB_PRAGMA_FC
 #endif
 
+#ifndef RB_NOBR
+#define RB_NOBR 0
+#endif
+
 // Tile (i, j) of C: rows i * RB_MR ..., columns j * RB_NR ...
 static inline void rb_tile(size_t i, size_t j, __global const double *a, __global const double *b,
                            __global double *c, ulong m, ulong n, ulong k, ulong lda, ulong ldb, ulong ldc) {
@@ -69,6 +75,34 @@ static inline void rb_tile(size_t i, size_t j, __global const double *a, __globa
         RB_PRAGMA_UNROLL
         for (size_t ii = 0; ii < RB_MR; ++ii) {
             RB_CAT(vstore, RB_NR)(acc_v[ii], 0, &c[(i0 + ii) * ldc + j0]);
+        }
+        return;
+    }
+#endif
+
+#if RB_NOBR
+    if (full) {
+        // the full-tile path below without the b_r array: B loaded directly in the multiply-add
+        RB_PRAGMA_NOVK
+        for (size_t kk = 0; kk < k; ++kk) {
+            RB_PRAGMA_UNROLL
+            for (size_t ii = 0; ii < RB_MR; ++ii) {
+                    a_r[ii] = a[(i0 + ii) * lda + kk];
+            }
+            RB_PRAGMA_UNROLL
+            for (size_t ii = 0; ii < RB_MR; ++ii) {
+                RB_PRAGMA_UNROLL
+                for (size_t jj = 0; jj < RB_NR; ++jj) {
+                    acc_r[ii][jj] += a_r[ii] * b[kk * ldb + j0 + jj];
+                }
+            }
+        }
+        RB_PRAGMA_UNROLL
+        for (size_t ii = 0; ii < RB_MR; ++ii) {
+            RB_PRAGMA_UNROLL
+            for (size_t jj = 0; jj < RB_NR; ++jj) {
+                    c[(i0 + ii) * ldc + j0 + jj] = acc_r[ii][jj];
+            }
         }
         return;
     }

@@ -101,6 +101,14 @@ const ClStage stage_table[] = {
      "opencl_pocl (clang's default contraction for OpenCL C is fmuladd: no SLP vectorization of the tile)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1 -DRB_NOVK=1 -DRB_FC=1"},
+    {"regblock", "ufc_cols_novk_unroll_t4x8", "cols_novk_unroll_t4x8 built with -cl-unsafe-math-optimizations (PoCL then sets fast contraction; also allows other unsafe FP transformations)",
+     "opencl_pocl (PoCL's own switch for fast contraction; the pragma had no effect through PoCL)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1 -DRB_NOVK=1 -cl-unsafe-math-optimizations"},
+    {"regblock", "nobr_cols_novk_unroll_t4x8", "cols_novk_unroll_t4x8 without the b_r array (B loaded directly in the multiply-add)",
+     "dpcpp_pocl (B row kept in memory: store / reload every k step)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1 -DRB_NOVK=1 -DRB_NOBR=1"},
 #if BENCH_VEC_VARIANTS
     {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",
@@ -122,6 +130,10 @@ const ClStage stage_table[] = {
      "all flows (same traversal: B strip reused per column)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=1"},
+    {"regblock", "cols_unroll_vec_j", "unroll_vec_j with work-groups of one whole tile column",
+     "PoCL flows (explicit vector tile with the column walk, no SLP vectorizer needed)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=1 -DRB_UNROLL=1"},
 #endif
 };
 

@@ -9,6 +9,7 @@
 #   dpcpp_native_novecz  dpcpp/7.1.0_nativecpu     DPC++ native_cpu, Vecz off        Native CPU pool, not pinned
 #   dpcpp_pocl       dpcpp/7.1.0_nativecpu_pocl    DPC++ spir64 (JIT by PoCL)        PoCL pthread, POCL_AFFINITY
 #   dpcpp_pocl_fma   dpcpp/7.1.0_nativecpu_pocl    as dpcpp_pocl, -ffp-contract=fast PoCL pthread, POCL_AFFINITY
+#   dpcpp_pocl_noearly dpcpp/7.1.0_nativecpu_pocl  as dpcpp_pocl, -fno-sycl-early-optimizations (unoptimized SPIR-V)
 #   omp_twin         llvm/21.1.8                   clang++, SYCL_IMPL=none           OpenMP threads, pinned
 #   opencl_pocl      pocl/7.2_pthread              clang++, SYCL_IMPL=none_opencl    PoCL pthread, POCL_AFFINITY
 #                                                  (kernels: OpenCL C, JIT by PoCL)
@@ -21,7 +22,7 @@
 # as their base flow, plus extra environment variables; nothing is built for them.
 
 GB_ALL_FLOWS="acpp_omp_accel acpp_omp_libonly acpp_generic acpp_pocl dpcpp_native dpcpp_native_novecz dpcpp_pocl"
-GB_ALL_FLOWS+=" dpcpp_pocl_fma omp_twin opencl_pocl"
+GB_ALL_FLOWS+=" dpcpp_pocl_fma dpcpp_pocl_noearly omp_twin opencl_pocl"
 
 # Derived flows: [name]="<base flow>|VAR=value VAR2=value" (values without spaces). Usable everywhere a flow
 # name is (machine profile GB_FLOWS, campaign FLOWS, run_one.sh); the results are stored under the derived name.
@@ -68,6 +69,9 @@ declare -A GB_DERIVED_FLOWS=(
   # acpp_generic faster than acpp_omp_accel with the identical hot loop (S3_g): run-time specialization of the JIT
   #   _adapt0: ACPP_ADAPTIVITY_LEVEL=0 (no specialization on launch values such as the work-group size)
   [acpp_generic_adapt0]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=0"
+  # acpp_pocl: PoCL vectorizes the k loop of ACpp's SPIR-V (the vectorize(disable) hint does not survive SPIR-V)
+  #   _novec:  work-group method "loops" (no loop / SLP vectorization in PoCL), as opencl_pocl_novec / dpcpp_pocl_novec
+  [acpp_pocl_novec]="acpp_pocl|POCL_WORK_GROUP_METHOD=loops"
   [opencl_pocl_thp]="opencl_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
 )
 
@@ -95,7 +99,7 @@ flow_modules() {  # <flow> -> module names
     acpp_omp_accel|acpp_omp_libonly|acpp_generic) echo acpp/88ae0ef_omp ;;
     acpp_pocl) echo acpp/88ae0ef_omp_pocl ;;
     dpcpp_native|dpcpp_native_novecz) echo dpcpp/7.1.0_nativecpu ;;
-    dpcpp_pocl|dpcpp_pocl_fma) echo dpcpp/7.1.0_nativecpu_pocl ;;
+    dpcpp_pocl|dpcpp_pocl_fma|dpcpp_pocl_noearly) echo dpcpp/7.1.0_nativecpu_pocl ;;
     omp_twin) echo llvm/21.1.8 ;;
     opencl_pocl) echo pocl/7.2_pthread ;;
   esac
@@ -133,6 +137,9 @@ flow_cmake_args() {  # <flow> (derived flows: the base flow's options)
     # FP contraction (fused multiply-add): the DPC++ SPIR-V path emits separate fmul + fadd by default (F-S1-05)
     dpcpp_pocl_fma)   FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=spir64 "-DARCH_FLAGS=$arch"
                                        "-DSYCL_EXTRA_FLAGS=-ffp-contract=fast") ;;
+    # device code without DPC++'s LLVM optimizations before the SPIR-V translation: PoCL optimizes it, as in the OpenCL C path
+    dpcpp_pocl_noearly) FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=spir64 "-DARCH_FLAGS=$arch"
+                                       "-DSYCL_EXTRA_FLAGS=-fno-sycl-early-optimizations") ;;
     omp_twin)         FLOW_CMAKE_ARGS=(-DCMAKE_CXX_COMPILER=clang++ -DSYCL_IMPL=none "-DARCH_FLAGS=$arch") ;;
     # OpenCL headers from $POCL_ROOT/include, loader libOpenCL (system on peak, module on blade)
     opencl_pocl)      FLOW_CMAKE_ARGS=(-DCMAKE_CXX_COMPILER=clang++ -DSYCL_IMPL=none_opencl "-DARCH_FLAGS=$arch") ;;
@@ -154,7 +161,7 @@ flow_run_env() {  # <flow> <threads> <cache_dir>
       export POCL_DEVICES=pthread POCL_CPU_MAX_CU_COUNT=$t POCL_AFFINITY=1 POCL_CACHE_DIR=$cache/pocl ;;
     dpcpp_native|dpcpp_native_novecz)
       export ONEAPI_DEVICE_SELECTOR=native_cpu:cpu SYCL_NATIVE_CPU_HOST_THREADS=$t ;;
-    dpcpp_pocl|dpcpp_pocl_fma|opencl_pocl)
+    dpcpp_pocl|dpcpp_pocl_fma|dpcpp_pocl_noearly|opencl_pocl)
       if [ "$f" != opencl_pocl ]; then export ONEAPI_DEVICE_SELECTOR=opencl:cpu; fi
       export POCL_DEVICES=pthread POCL_CPU_MAX_CU_COUNT=$t POCL_AFFINITY=1 POCL_CACHE_DIR=$cache/pocl ;;
   esac

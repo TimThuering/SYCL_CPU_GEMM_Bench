@@ -70,6 +70,18 @@ const OmpStage stage_table[] = {
     {"regblock", "fc_cols_novk_unroll_t4x8", "cols_novk_unroll_t4x8 with fast FP contraction in the tile (#pragma clang fp contract(fast))",
      "omp_twin (AdaptiveCpp compiles with -ffp-contract=fast by default)",
      kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols<4, 8, false, true, true, true>},
+    {"regblock", "nobr_cols_novk_unroll_t4x8", "cols_novk_unroll_t4x8 without the b_r array (B loaded directly in the multiply-add)",
+     "dpcpp_pocl (B row kept in memory: store / reload every k step)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols<4, 8, false, true, true, false, true>},
+    {"regblock", "fc_cols_s1_novk_unroll_t4x8", "fc_cols_novk_unroll_t4x8 with schedule(static, 1) over the block columns (twin only)",
+     "diagnostic: omp_twin vs acpp_generic (hand-out order of the columns)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols_s1<4, 8, false, true, true, true>},
+    {"regblock", "fc_cols_dyn_novk_unroll_t4x8", "fc_cols_novk_unroll_t4x8 with schedule(dynamic, 1) over the block columns (twin only)",
+     "diagnostic: omp_twin vs acpp_generic (hand-out order of the columns)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols_dyn<4, 8, false, true, true, true>},
+    {"regblock", "fc_cols_guided_novk_unroll_t4x8", "fc_cols_novk_unroll_t4x8 with schedule(guided) over the block columns (twin only)",
+     "diagnostic: omp_twin vs acpp_generic (hand-out order of the columns)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols_guided<4, 8, false, true, true, true>},
     {"regblock", "rows_s1_vec_j", "rows_vec_j with schedule(static, 1) over the block rows (twin only)",
      "diagnostic: neighbouring rows at the same time, no load balancing",
      kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_rows_s1<4, 8, true>},
@@ -95,6 +107,9 @@ const OmpStage stage_table[] = {
     {"regblock", "cols_vec_j", "vec_j, static loop over the block columns, i inner",
      "all flows (same traversal: B strip reused per column)",
      kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols<4, 8, true, false, false>},
+    {"regblock", "cols_unroll_vec_j", "unroll_vec_j, static loop over the block columns, i inner",
+     "PoCL flows (explicit vector tile with the column walk, no SLP vectorizer needed)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols<4, 8, true, true, false>},
 #endif
 };
 
