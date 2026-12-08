@@ -72,6 +72,11 @@ declare -A GB_DERIVED_FLOWS=(
   # acpp_pocl: PoCL vectorizes the k loop of ACpp's SPIR-V (the vectorize(disable) hint does not survive SPIR-V)
   #   _novec:  work-group method "loops" (no loop / SLP vectorization in PoCL), as opencl_pocl_novec / dpcpp_pocl_novec
   [acpp_pocl_novec]="acpp_pocl|POCL_WORK_GROUP_METHOD=loops"
+  # dpcpp_pocl_fma (FP contraction) without PoCL vectorization, as dpcpp_pocl_novec (S3: nobr_ best with _novec)
+  [dpcpp_pocl_fma_novec]="dpcpp_pocl_fma|POCL_WORK_GROUP_METHOD=loops"
+  # PoCL's loop vectorizer remarks on stderr (campaign stderr.log): why PoCL does not pack the tile (diagnostic)
+  #   _remarks: POCL_VECTORIZER_REMARKS=1
+  [opencl_pocl_remarks]="opencl_pocl|POCL_VECTORIZER_REMARKS=1"
   [opencl_pocl_thp]="opencl_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
 )
 

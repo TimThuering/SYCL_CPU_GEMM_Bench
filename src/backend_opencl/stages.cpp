@@ -109,6 +109,10 @@ const ClStage stage_table[] = {
      "dpcpp_pocl (B row kept in memory: store / reload every k step)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1 -DRB_NOVK=1 -DRB_NOBR=1"},
+    {"regblock", "fc_nobr_cols_novk_unroll_t4x8", "nobr_cols_novk_unroll_t4x8 with fast FP contraction (FC + NOBR)",
+     "all flows (one tile code for all: fc_ for the twin, nobr_ for the SPIR-V PoCL paths)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_UNROLL=1 -DRB_NOVK=1 -DRB_NOBR=1 -DRB_FC=1"},
 #if BENCH_VEC_VARIANTS
     {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",
@@ -134,6 +138,14 @@ const ClStage stage_table[] = {
      "PoCL flows (explicit vector tile with the column walk, no SLP vectorizer needed)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=1 -DRB_UNROLL=1"},
+    {"regblock", "cols_vecn_j", "4 x 8 tile, accumulators as named double8 variables (one per row), column work-groups",
+     "opencl_pocl (PoCL keeps the accumulator array of vec_j in memory)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_VECN=8"},
+    {"regblock", "cols_vec4n_j", "cols_vecn_j with two named double4 per row",
+     "opencl_pocl (vector width 4 instead of 8)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_VECN=4"},
 #endif
 };
 

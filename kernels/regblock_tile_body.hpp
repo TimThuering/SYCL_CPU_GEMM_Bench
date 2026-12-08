@@ -18,7 +18,7 @@
 //   FC = true (only with NOVK): additionally #pragma clang fp contract(fast) for the full-tile code, i.e. the
 //                floating-point contraction that the acpp driver adds by default (-ffp-contract=fast at -O2 and above);
 //                clang's default for C++ and OpenCL C is "on" (fmuladd), which keeps the tile from being SLP-vectorized.
-//   NOBR = true (only with NOVK, without FC): the NOVK full-tile code without the b_r array (B loaded directly in the
+//   NOBR = true (only with NOVK; with or without FC): the NOVK full-tile code without the b_r array (B loaded directly in the
 //                multiply-add); checks whether a compiler keeps the B row in memory (DPC++ SPIR-V path through PoCL).
 
 #include <cstddef>
@@ -84,7 +84,7 @@ inline void regblock_tile(std::size_t i, std::size_t j, const double *a, const d
 
     static_assert(!NOVK || (UNROLL && !VEC), "NOVK only with the unrolled scalar tile");
     static_assert(!FC || NOVK, "FC only with the NOVK tile");
-    if constexpr (FC) {
+    if constexpr (FC && !NOBR) {
         // the NOVK full-tile path below, with fast floating-point contraction
         if (full) {
 #pragma clang fp contract(fast)
@@ -117,8 +117,36 @@ inline void regblock_tile(std::size_t i, std::size_t j, const double *a, const d
         }
     }
 
-    static_assert(!NOBR || (NOVK && !FC), "NOBR only with the NOVK tile (without FC)");
-    if constexpr (NOBR) {
+    static_assert(!NOBR || NOVK, "NOBR only with the NOVK tile");
+    if constexpr (NOBR && FC) {
+        // the NOBR full-tile path below, with fast floating-point contraction (as FC)
+        if (full) {
+#pragma clang fp contract(fast)
+#pragma clang loop vectorize(disable)
+            for (std::size_t kk = 0; kk < k; ++kk) {
+#pragma unroll
+                for (std::size_t ii = 0; ii < MR; ++ii) {
+                    a_r[ii] = a[(i0 + ii) * lda + kk];
+                }
+#pragma unroll
+                for (std::size_t ii = 0; ii < MR; ++ii) {
+#pragma unroll
+                    for (std::size_t jj = 0; jj < NR; ++jj) {
+                        acc_r[ii][jj] += a_r[ii] * b[kk * ldb + j0 + jj];
+                    }
+                }
+            }
+#pragma unroll
+            for (std::size_t ii = 0; ii < MR; ++ii) {
+#pragma unroll
+                for (std::size_t jj = 0; jj < NR; ++jj) {
+                    c[(i0 + ii) * ldc + j0 + jj] = acc_r[ii][jj];
+                }
+            }
+            return;
+        }
+    }
+    if constexpr (NOBR && !FC) {
         // the NOVK full-tile path below without the b_r array: B is loaded directly in the update
         if (full) {
 #pragma clang loop vectorize(disable)

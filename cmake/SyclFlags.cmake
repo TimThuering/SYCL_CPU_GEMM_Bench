@@ -55,8 +55,19 @@ else()
   message(FATAL_ERROR "Unknown SYCL_IMPL='${SYCL_IMPL}' (expected acpp | dpcpp | none | none_opencl)")
 endif()
 
-target_compile_options(bench_flags INTERFACE ${_sycl_flags} ${_extra_flags} ${_arch_flags})
-target_link_options(bench_flags    INTERFACE ${_sycl_flags} ${_extra_flags} ${_arch_flags})
+# SYCL_EXTRA_FLAGS and ARCH_FLAGS are passed as one option group each ("SHELL:"): CMake de-duplicates single options
+# across the list, which removed the host -march when the same -march also appeared in a device option pair such as
+# "-Xsycl-target-frontend=native_cpu -march=..." (DPC++ Native CPU: host code then without -march, I-07). Groups are
+# only compared as a whole, so the command line is exactly _sycl_flags, SYCL_EXTRA_FLAGS, ARCH_FLAGS.
+set(_flag_groups ${_sycl_flags})
+if(_extra_flags)
+  list(APPEND _flag_groups "SHELL:${SYCL_EXTRA_FLAGS}")
+endif()
+if(_arch_flags)
+  list(APPEND _flag_groups "SHELL:${ARCH_FLAGS}")
+endif()
+target_compile_options(bench_flags INTERFACE ${_flag_groups})
+target_link_options(bench_flags    INTERFACE ${_flag_groups})
 
 target_compile_definitions(bench_flags INTERFACE
   GEMM_MR=${GEMM_MR}

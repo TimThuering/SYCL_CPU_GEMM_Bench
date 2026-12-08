@@ -6,10 +6,13 @@
 // RB_NOVK = 1 adds #pragma clang loop vectorize(disable) on the k loop of full scalar tiles (NOVK in the C++ body).
 // RB_FC = 1 adds #pragma clang fp contract(fast) to the full scalar tile (FC in the C++ body; PoCL accepts only -cl-*
 // build options, and none of them changes the contraction).
-// RB_NOBR = 1 (with RB_NOVK): the full scalar tile without the b_r array, B loaded directly (NOBR in the C++ body).
+// RB_NOBR = 1 (with RB_NOVK, optionally RB_FC): the full scalar tile without the b_r array, B loaded directly (NOBR in
+// the C++ body).
 // RB_MR, RB_NR, RB_VEC, RB_UNROLL, RB_NOVK, RB_FC, RB_NOBR (0 / 1): passed as -D options per variant when the program
 // is built.
 // RB_VEC needs RB_NR in {2, 4, 8, 16} (OpenCL vector types).
+// RB_VECN = 8 / 4 (only RB_MR = 4, RB_NR = 8): full tiles with the accumulators as named vector variables instead of an
+// array (8: one double8 per tile row; 4: two double4 per row), same arithmetic as RB_VEC; border tiles: scalar code.
 
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
 
@@ -47,6 +50,13 @@
 #define RB_NOBR 0
 #endif
 
+#ifndef RB_VECN
+#define RB_VECN 0
+#endif
+#if RB_VECN && !(RB_MR == 4 && RB_NR == 8 && (RB_VECN == 8 || RB_VECN == 4))
+#error "RB_VECN = 8 or 4 needs RB_MR = 4, RB_NR = 8"
+#endif
+
 // Tile (i, j) of C: rows i * RB_MR ..., columns j * RB_NR ...
 static inline void rb_tile(size_t i, size_t j, __global const double *a, __global const double *b,
                            __global double *c, ulong m, ulong n, ulong k, ulong lda, ulong ldb, ulong ldc) {
@@ -59,6 +69,56 @@ static inline void rb_tile(size_t i, size_t j, __global const double *a, __globa
     const size_t i0 = i * RB_MR;
     const size_t j0 = j * RB_NR;
     const bool full = (i0 + RB_MR <= m) && (j0 + RB_NR <= n);
+
+#if RB_VECN == 8
+    // named vector accumulators, one double8 per tile row (no array)
+    if (full) {
+        double8 c0 = (double8)(0.0), c1 = (double8)(0.0), c2 = (double8)(0.0), c3 = (double8)(0.0);
+        for (size_t kk = 0; kk < k; ++kk) {
+            const double8 b_v = vload8(0, &b[kk * ldb + j0]); // 8 contiguous doubles of B
+            c0 += a[(i0 + 0) * lda + kk] * b_v;
+            c1 += a[(i0 + 1) * lda + kk] * b_v;
+            c2 += a[(i0 + 2) * lda + kk] * b_v;
+            c3 += a[(i0 + 3) * lda + kk] * b_v;
+        }
+        vstore8(c0, 0, &c[(i0 + 0) * ldc + j0]);
+        vstore8(c1, 0, &c[(i0 + 1) * ldc + j0]);
+        vstore8(c2, 0, &c[(i0 + 2) * ldc + j0]);
+        vstore8(c3, 0, &c[(i0 + 3) * ldc + j0]);
+        return;
+    }
+#elif RB_VECN == 4
+    // named vector accumulators, two double4 per tile row (columns 0-3, 4-7; no array)
+    if (full) {
+        double4 c00 = (double4)(0.0), c01 = (double4)(0.0), c10 = (double4)(0.0), c11 = (double4)(0.0);
+        double4 c20 = (double4)(0.0), c21 = (double4)(0.0), c30 = (double4)(0.0), c31 = (double4)(0.0);
+        for (size_t kk = 0; kk < k; ++kk) {
+            const double4 b0 = vload4(0, &b[kk * ldb + j0]); // columns 0-3 of the B row segment
+            const double4 b1 = vload4(1, &b[kk * ldb + j0]); // columns 4-7
+            const double a0 = a[(i0 + 0) * lda + kk];
+            const double a1 = a[(i0 + 1) * lda + kk];
+            const double a2 = a[(i0 + 2) * lda + kk];
+            const double a3 = a[(i0 + 3) * lda + kk];
+            c00 += a0 * b0;
+            c01 += a0 * b1;
+            c10 += a1 * b0;
+            c11 += a1 * b1;
+            c20 += a2 * b0;
+            c21 += a2 * b1;
+            c30 += a3 * b0;
+            c31 += a3 * b1;
+        }
+        vstore4(c00, 0, &c[(i0 + 0) * ldc + j0]);
+        vstore4(c01, 1, &c[(i0 + 0) * ldc + j0]);
+        vstore4(c10, 0, &c[(i0 + 1) * ldc + j0]);
+        vstore4(c11, 1, &c[(i0 + 1) * ldc + j0]);
+        vstore4(c20, 0, &c[(i0 + 2) * ldc + j0]);
+        vstore4(c21, 1, &c[(i0 + 2) * ldc + j0]);
+        vstore4(c30, 0, &c[(i0 + 3) * ldc + j0]);
+        vstore4(c31, 1, &c[(i0 + 3) * ldc + j0]);
+        return;
+    }
+#endif
 
 #if RB_VEC
     // explicit vector type along j (full tiles only; border tiles: scalar code below)
@@ -82,6 +142,7 @@ static inline void rb_tile(size_t i, size_t j, __global const double *a, __globa
 
 #if RB_NOBR
     if (full) {
+        RB_PRAGMA_FC
         // the full-tile path below without the b_r array: B loaded directly in the multiply-add
         RB_PRAGMA_NOVK
         for (size_t kk = 0; kk < k; ++kk) {

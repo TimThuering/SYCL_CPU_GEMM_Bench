@@ -82,6 +82,9 @@ const SyclStage stage_table[] = {
     {"regblock", "nobr_cols_novk_unroll_t4x8", "cols_novk_unroll_t4x8 without the b_r array (B loaded directly in the multiply-add)",
      "dpcpp_pocl (B row kept in memory: store / reload every k step)",
      kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_cols<4, 8, false, true, true, false, true>},
+    {"regblock", "fc_nobr_cols_novk_unroll_t4x8", "nobr_cols_novk_unroll_t4x8 with fast FP contraction (FC + NOBR)",
+     "all flows (one tile code for all: fc_ for the twin, nobr_ for the SPIR-V PoCL paths)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_cols<4, 8, false, true, true, true, true>},
 #if BENCH_VEC_VARIANTS
     {"regblock", "vec_j", "4 x 8 tile, accumulator rows and B row segment as vectors of 8 doubles",
      "all flows (vectorization along j instead of k)",
@@ -101,6 +104,12 @@ const SyclStage stage_table[] = {
     {"regblock", "cols_unroll_vec_j", "unroll_vec_j with work-groups of one whole tile column",
      "PoCL flows (explicit vector tile with the column walk, no SLP vectorizer needed)",
      kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_cols<4, 8, true, true, false>},
+    {"regblock", "cols_vecn_j", "4 x 8 tile, accumulators as named sycl::vec<double, 8> variables (one per row), column work-groups",
+     "all flows (vector tile without an accumulator array; OpenCL: named double8)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_cols_vecn<8>},
+    {"regblock", "cols_vec4n_j", "cols_vecn_j with two named sycl::vec<double, 4> per row",
+     "all flows (vector width 4 instead of 8)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_cols_vecn<4>},
 #endif
 };
 

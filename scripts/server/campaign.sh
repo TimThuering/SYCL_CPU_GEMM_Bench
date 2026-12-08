@@ -40,6 +40,8 @@ FLOWS=$GB_FLOWS; REPS=1; GEMM_ARGS=(); SIZES=(); STAGES=""; VARIANTS="base"; THR
 RUN_TIMEOUT=3600; KEEP_CACHES=0
 # shellcheck source=/dev/null
 source "$def"
+# Definitions may spread lists over several lines: one line each (campaign.json, runs.tsv)
+STAGES=$(echo $STAGES); VARIANTS=$(echo $VARIANTS); FLOWS=$(echo $FLOWS)
 [ -n "$CAMPAIGN_TAG" ] && [ -n "$CAMPAIGN_NAME" ] || die "$def: CAMPAIGN_TAG and CAMPAIGN_NAME required"
 [ -n "$STAGES" ] && [ ${#SIZES[@]} -gt 0 ] && [ -n "$THREADS" ] || die "$def: STAGES, SIZES and THREADS required"
 [[ $CAMPAIGN_TAG$CAMPAIGN_NAME != *_* ]] || die "CAMPAIGN_TAG / CAMPAIGN_NAME must not contain '_'"
