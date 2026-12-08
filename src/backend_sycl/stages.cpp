@@ -110,6 +110,12 @@ const SyclStage stage_table[] = {
     {"regblock", "cols_vec4n_j", "cols_vecn_j with two named sycl::vec<double, 4> per row",
      "all flows (vector width 4 instead of 8)",
      kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_cols_vecn<4>},
+#if BENCH_IMPL_ACPP
+    // AdaptiveCpp-specific workaround: its sycl::vec is an element array (scalarized), cols_vec4n_j with a native vector type
+    {"regblock", "cols_vec4n_ext_j", "4 x 8 tile, 8 named accumulators as vectors of 4 doubles in the compiler's vector extension (vector_size; workaround, not standard)",
+     "AdaptiveCpp flows (sycl::vec scalarized)",
+     kernels::regblock_tile::workspace_bytes, kernels::regblock_tile::run_cols_vec4n_ext},
+#endif
 #endif
 };
 

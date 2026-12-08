@@ -156,4 +156,21 @@ namespace kernels::regblock_tile {
             tile_vecn<W>(it.get_global_id(0), it.get_global_id(1), a, b, c, m, n, k, lda, ldb, ldc);
         });
     }
+
+    // cols_vec4n_ext_j (AdaptiveCpp only): run_cols_vecn<4> with the compiler's vector extension instead of sycl::vec
+    inline void run_cols_vec4n_ext(sycl::queue &q, const GemmArgs &g) {
+        const double *a = g.a;
+        const double *b = g.b;
+        double *c = g.c;
+        const std::size_t m = g.m, n = g.n, k = g.k;
+        const std::size_t lda = g.lda, ldb = g.ldb, ldc = g.ldc;
+
+        const std::size_t blocks_m = (m + 3) / 4;
+        const std::size_t blocks_n = (n + 7) / 8;
+        const std::size_t dev_max = q.get_device().get_info<sycl::info::device::max_work_group_size>();
+        const std::size_t wg_i = gemm::largest_divisor_at_most(blocks_m, dev_max);  // whole column if allowed
+        q.parallel_for(sycl::nd_range<2>{{blocks_m, blocks_n}, {wg_i, 1}}, [=](sycl::nd_item<2> it) {
+            gemm::regblock_tile_vec4n_ext(it.get_global_id(0), it.get_global_id(1), a, b, c, m, n, k, lda, ldb, ldc);
+        });
+    }
 } // namespace kernels::regblock_tile

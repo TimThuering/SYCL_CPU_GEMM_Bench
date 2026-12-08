@@ -113,6 +113,9 @@ const OmpStage stage_table[] = {
     {"regblock", "cols_unroll_vec_j", "unroll_vec_j, static loop over the block columns, i inner",
      "PoCL flows (explicit vector tile with the column walk, no SLP vectorizer needed)",
      kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols<4, 8, true, true, false>},
+    {"regblock", "cols_vec4n_ext_j", "4 x 8 tile, 8 named accumulators as vectors of 4 doubles in the compiler's vector extension (vector_size; workaround, not standard)",
+     "omp_twin (no vector type in standard C++ / OpenMP; #pragma omp simd does not keep the tile in registers)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols_vec4n_ext},
 #endif
 };
 

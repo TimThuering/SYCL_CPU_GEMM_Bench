@@ -300,4 +300,42 @@ inline void regblock_tile(std::size_t i, std::size_t j, const double *a, const d
     }
 }
 
+// Workaround tile (not standard SYCL / OpenMP): the 4 x 8 tile with the accumulators as named vectors of 4 doubles in
+// the compiler's vector extension (clang / GCC vector_size), the same arithmetic as the named sycl::vec / OpenCL
+// double4 tile (cols_vec4n_j). For implementations whose sycl::vec is not a vector type for the compiler
+// (AdaptiveCpp: element array) and for the OpenMP twin. Full tiles only; border tiles: the scalar tile code.
+inline void regblock_tile_vec4n_ext(std::size_t i, std::size_t j, const double *a, const double *b, double *c,
+                                    std::size_t m, std::size_t n, std::size_t k, std::size_t lda, std::size_t ldb,
+                                    std::size_t ldc) {
+    const std::size_t i0 = i * 4, j0 = j * 8;
+    if (i0 + 4 > m || j0 + 8 > n) {
+        regblock_tile<4, 8, false>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
+        return;
+    }
+    using V = vec_double<4>;
+    const double *a0 = a + (i0 + 0) * lda, *a1 = a + (i0 + 1) * lda, *a2 = a + (i0 + 2) * lda, *a3 = a + (i0 + 3) * lda;
+    V c00 = {}, c01 = {}, c10 = {}, c11 = {}, c20 = {}, c21 = {}, c30 = {}, c31 = {};
+    for (std::size_t kk = 0; kk < k; ++kk) {
+        V b0, b1;
+        __builtin_memcpy(&b0, &b[kk * ldb + j0], sizeof(V));      // columns 0-3 of the B row segment
+        __builtin_memcpy(&b1, &b[kk * ldb + j0 + 4], sizeof(V));  // columns 4-7
+        c00 += a0[kk] * b0;
+        c01 += a0[kk] * b1;
+        c10 += a1[kk] * b0;
+        c11 += a1[kk] * b1;
+        c20 += a2[kk] * b0;
+        c21 += a2[kk] * b1;
+        c30 += a3[kk] * b0;
+        c31 += a3[kk] * b1;
+    }
+    __builtin_memcpy(&c[(i0 + 0) * ldc + j0], &c00, sizeof(V));
+    __builtin_memcpy(&c[(i0 + 0) * ldc + j0 + 4], &c01, sizeof(V));
+    __builtin_memcpy(&c[(i0 + 1) * ldc + j0], &c10, sizeof(V));
+    __builtin_memcpy(&c[(i0 + 1) * ldc + j0 + 4], &c11, sizeof(V));
+    __builtin_memcpy(&c[(i0 + 2) * ldc + j0], &c20, sizeof(V));
+    __builtin_memcpy(&c[(i0 + 2) * ldc + j0 + 4], &c21, sizeof(V));
+    __builtin_memcpy(&c[(i0 + 3) * ldc + j0], &c30, sizeof(V));
+    __builtin_memcpy(&c[(i0 + 3) * ldc + j0 + 4], &c31, sizeof(V));
+}
+
 } // namespace gemm
