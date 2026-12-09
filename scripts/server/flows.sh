@@ -7,6 +7,9 @@
 #   acpp_pocl        acpp/88ae0ef_omp_pocl         acpp (OpenCL backend), generic    PoCL pthread, POCL_AFFINITY
 #   dpcpp_native     dpcpp/7.1.0_nativecpu         DPC++ native_cpu (Vecz)           Native CPU pool, not pinned
 #   dpcpp_native_novecz  dpcpp/7.1.0_nativecpu     DPC++ native_cpu, Vecz off        Native CPU pool, not pinned
+#   dpcpp_native_vec     dpcpp/7.1.0_nativecpu     as dpcpp_native, vector variants built (experimental)
+#   dpcpp_native_novecz_fma  dpcpp/7.1.0_nativecpu as dpcpp_native_novecz, -ffp-contract=fast
+#   dpcpp_native_novecz_nolv dpcpp/7.1.0_nativecpu as dpcpp_native_novecz, -fno-vectorize (no loop vectorizer)
 #   dpcpp_pocl       dpcpp/7.1.0_nativecpu_pocl    DPC++ spir64 (JIT by PoCL)        PoCL pthread, POCL_AFFINITY
 #   dpcpp_pocl_fma   dpcpp/7.1.0_nativecpu_pocl    as dpcpp_pocl, -ffp-contract=fast PoCL pthread, POCL_AFFINITY
 #   dpcpp_pocl_noearly dpcpp/7.1.0_nativecpu_pocl  as dpcpp_pocl, -fno-sycl-early-optimizations (unoptimized SPIR-V)
@@ -23,6 +26,7 @@
 
 GB_ALL_FLOWS="acpp_omp_accel acpp_omp_libonly acpp_generic acpp_pocl dpcpp_native dpcpp_native_novecz dpcpp_pocl"
 GB_ALL_FLOWS+=" dpcpp_pocl_fma dpcpp_pocl_noearly omp_twin opencl_pocl"
+GB_ALL_FLOWS+=" dpcpp_native_vec dpcpp_native_novecz_fma dpcpp_native_novecz_nolv"
 
 # Derived flows: [name]="<base flow>|VAR=value VAR2=value" (values without spaces). Usable everywhere a flow
 # name is (machine profile GB_FLOWS, campaign FLOWS, run_one.sh); the results are stored under the derived name.
@@ -103,7 +107,8 @@ flow_modules() {  # <flow> -> module names
   case $(flow_base "$1") in
     acpp_omp_accel|acpp_omp_libonly|acpp_generic) echo acpp/88ae0ef_omp ;;
     acpp_pocl) echo acpp/88ae0ef_omp_pocl ;;
-    dpcpp_native|dpcpp_native_novecz) echo dpcpp/7.1.0_nativecpu ;;
+    dpcpp_native|dpcpp_native_novecz|dpcpp_native_vec|dpcpp_native_novecz_fma|dpcpp_native_novecz_nolv)
+      echo dpcpp/7.1.0_nativecpu ;;
     dpcpp_pocl|dpcpp_pocl_fma|dpcpp_pocl_noearly) echo dpcpp/7.1.0_nativecpu_pocl ;;
     omp_twin) echo llvm/21.1.8 ;;
     opencl_pocl) echo pocl/7.2_pthread ;;
@@ -137,6 +142,19 @@ flow_cmake_args() {  # <flow> (derived flows: the base flow's options)
                       FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
                                        "-DARCH_FLAGS=$arch"
                                        "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch -mllvm -sycl-native-cpu-no-vecz") ;;
+    # S3 Native CPU experiments (own builds): Vecz with the vector variants (device ISA as dpcpp_native); novecz with FP
+    # contraction (its vector code has separate fmul + fadd); novecz without the loop vectorizer (since the I-07 fix it
+    # vectorizes scalar register tiles along k, the vectorize(disable) pragma does not survive the Native CPU pipeline)
+    dpcpp_native_vec) FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
+                                       "-DARCH_FLAGS=$arch" "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch") ;;
+    dpcpp_native_novecz_fma)
+                      FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
+                                       "-DARCH_FLAGS=$arch"
+                                       "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch -mllvm -sycl-native-cpu-no-vecz -ffp-contract=fast") ;;
+    dpcpp_native_novecz_nolv)
+                      FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
+                                       "-DARCH_FLAGS=$arch"
+                                       "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch -mllvm -sycl-native-cpu-no-vecz -fno-vectorize") ;;
     # spir64: kernels are compiled by PoCL at run time (ISA fixed by the PoCL build); host code native ISA
     dpcpp_pocl)       FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=spir64 "-DARCH_FLAGS=$arch") ;;
     # FP contraction (fused multiply-add): the DPC++ SPIR-V path emits separate fmul + fadd by default (F-S1-05)
@@ -164,7 +182,7 @@ flow_run_env() {  # <flow> <threads> <cache_dir>
     acpp_pocl)
       export ACPP_VISIBILITY_MASK=ocl ACPP_APPDB_DIR=$cache/acpp
       export POCL_DEVICES=pthread POCL_CPU_MAX_CU_COUNT=$t POCL_AFFINITY=1 POCL_CACHE_DIR=$cache/pocl ;;
-    dpcpp_native|dpcpp_native_novecz)
+    dpcpp_native|dpcpp_native_novecz|dpcpp_native_vec|dpcpp_native_novecz_fma|dpcpp_native_novecz_nolv)
       export ONEAPI_DEVICE_SELECTOR=native_cpu:cpu SYCL_NATIVE_CPU_HOST_THREADS=$t ;;
     dpcpp_pocl|dpcpp_pocl_fma|dpcpp_pocl_noearly|opencl_pocl)
       if [ "$f" != opencl_pocl ]; then export ONEAPI_DEVICE_SELECTOR=opencl:cpu; fi

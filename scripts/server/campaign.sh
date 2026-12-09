@@ -17,6 +17,9 @@
 #   GEMM_ARGS       optional array of further gemm_bench options, e.g. (--warmup 2 --reps 10)
 #   KEEP_CACHES     optional, 1 = keep the JIT / kernel caches of every run (for code inspection, not for
 #                   measurements) in $GB_ROOT/caches/<campaign>/<flow>/<run>/ (outside results/); default 0
+#   CONFIGS         optional array of single configurations "flow stage variant" (e.g. the best configuration per
+#                   flow); replaces the product STAGES x VARIANTS x FLOWS (STAGES / VARIANTS / FLOWS are then derived
+#                   from it); run for every size, thread count and repetition
 #   RUN_TIMEOUT     optional, seconds per run (default 3600); a run that exceeds it is killed, recorded
 #                   with exit code 124 (no JSON) and the campaign continues with the next run. Keep
 #                   (number of runs that may hit it) x RUN_TIMEOUT well below the job's walltime: a job
@@ -30,18 +33,29 @@
 #   $GB_ROOT/artifacts/<campaign>/bin/gemm_bench.<flow> + build_config.<flow>.hpp, logs/build_<machine>_<flow>.log,
 #   SOURCE_VERSION (one entry per built base flow; derived flows use their base flow's binary)
 # Order: repetition > stage > variant > size > threads > flow (flows innermost, so slow drifts spread over all
-# flows).
+# flows); with CONFIGS: repetition > size > threads > configuration (in the order given).
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
 [ $# -eq 1 ] || die "usage: $0 <definition>"
 def=$(realpath "$1"); [ -f "$def" ] || die "no definition $1"
 FLOWS=$GB_FLOWS; REPS=1; GEMM_ARGS=(); SIZES=(); STAGES=""; VARIANTS="base"; THREADS=""; CAMPAIGN_TAG=""; CAMPAIGN_NAME=""
-RUN_TIMEOUT=3600; KEEP_CACHES=0
+RUN_TIMEOUT=3600; KEEP_CACHES=0; CONFIGS=()
 # shellcheck source=/dev/null
 source "$def"
 # Definitions may spread lists over several lines: one line each (campaign.json, runs.tsv)
 STAGES=$(echo $STAGES); VARIANTS=$(echo $VARIANTS); FLOWS=$(echo $FLOWS)
+# Single configurations instead of the product: the lists only for checks and campaign.json (first occurrence order)
+uniq_words() { local w out=" "; for w in "$@"; do case "$out" in *" $w "*) ;; *) out+="$w " ;; esac; done; echo $out; }
+if [ ${#CONFIGS[@]} -gt 0 ]; then
+  cf=(); cs=(); cv=()
+  for c in "${CONFIGS[@]}"; do
+    read -r cf_f cf_s cf_v cf_rest <<< "$c"
+    [ -n "$cf_v" ] && [ -z "$cf_rest" ] || die "invalid CONFIGS entry '$c' (expected \"flow stage variant\")"
+    cf+=("$cf_f"); cs+=("$cf_s"); cv+=("$cf_v")
+  done
+  FLOWS=$(uniq_words "${cf[@]}"); STAGES=$(uniq_words "${cs[@]}"); VARIANTS=$(uniq_words "${cv[@]}")
+fi
 [ -n "$CAMPAIGN_TAG" ] && [ -n "$CAMPAIGN_NAME" ] || die "$def: CAMPAIGN_TAG and CAMPAIGN_NAME required"
 [ -n "$STAGES" ] && [ ${#SIZES[@]} -gt 0 ] && [ -n "$THREADS" ] || die "$def: STAGES, SIZES and THREADS required"
 [[ $CAMPAIGN_TAG$CAMPAIGN_NAME != *_* ]] || die "CAMPAIGN_TAG / CAMPAIGN_NAME must not contain '_'"
@@ -118,27 +132,55 @@ write_campaign_json() {  # <end time or empty>
 declare -A COUNT
 start=$(date '+%Y-%m-%dT%H:%M:%S%z')
 write_campaign_json ""
-total=$(( REPS * $(wc -w <<< "$STAGES") * $(wc -w <<< "$VARIANTS") * ${#SIZES[@]} * ${#threads_list[@]} * $(wc -w <<< "$FLOWS") ))
+# One run (flow, stage, variant, size m nn k, threads, repetition)
+run_point() {  # <flow> <stage> <variant> <m> <n> <k> <threads> <rep>
+  local f=$1 stage=$2 variant=$3 m=$4 nn=$5 k=$6 t=$7 rep=$8 rel keep rc
+  n=$((n + 1))
+  rel=$host/$f/${stage}.${variant}_m${m}_n${nn}_k${k}_t${t}_r${rep}.json
+  keep=""
+  if [ "$KEEP_CACHES" = 1 ]; then keep=$GB_ROOT/caches/$name/$f/$(basename "$rel" .json); fi
+  GB_KEEP_CACHE=$keep bash "$GB_SERVER_DIR/run_one.sh" "$f" "$t" "$cdir/$rel" \
+       -s "$stage" --variant "$variant" -m "$m" -n "$nn" -k "$k" "${GEMM_ARGS[@]}" 2>> "$cdir/stderr.log"
+  rc=$?
+  COUNT[$rc]=$(( ${COUNT[$rc]:-0} + 1 ))
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$f" "$stage" "$variant" "$m" "$nn" "$k" "$t" "$rep" "$rc" "$rel" >> "$cdir/runs.tsv"
+  log "[$n/$total] $f $stage/$variant ${m}x${nn}x${k} t=$t r=$rep -> exit $rc"
+}
+
+if [ ${#CONFIGS[@]} -gt 0 ]; then
+  # configurations whose flow is not built are skipped (as flows in the product)
+  run_configs=()
+  for c in "${CONFIGS[@]}"; do
+    read -r cf_f cf_s cf_v <<< "$c"
+    case " $FLOWS " in *" $cf_f "*) run_configs+=("$cf_f $cf_s $cf_v") ;; esac
+  done
+  total=$(( REPS * ${#SIZES[@]} * ${#threads_list[@]} * ${#run_configs[@]} ))
+else
+  total=$(( REPS * $(wc -w <<< "$STAGES") * $(wc -w <<< "$VARIANTS") * ${#SIZES[@]} * ${#threads_list[@]} * $(wc -w <<< "$FLOWS") ))
+fi
 log "campaign $name on $host: $total runs (timeout per run ${RUN_TIMEOUT} s) -> $cdir"
 
 n=0
 for ((rep = 0; rep < REPS; rep++)); do
+  if [ ${#CONFIGS[@]} -gt 0 ]; then
+    for size in "${SIZES[@]}"; do
+      read -r m nn k <<< "$size"
+      for t in "${threads_list[@]}"; do
+        for c in "${run_configs[@]}"; do
+          read -r cf_f cf_s cf_v <<< "$c"
+          run_point "$cf_f" "$cf_s" "$cf_v" "$m" "$nn" "$k" "$t" "$rep"
+        done
+      done
+    done
+    continue
+  fi
   for stage in $STAGES; do
     for variant in $VARIANTS; do
       for size in "${SIZES[@]}"; do
         read -r m nn k <<< "$size"
         for t in "${threads_list[@]}"; do
           for f in $FLOWS; do
-            n=$((n + 1))
-            rel=$host/$f/${stage}.${variant}_m${m}_n${nn}_k${k}_t${t}_r${rep}.json
-            keep=""
-            if [ "$KEEP_CACHES" = 1 ]; then keep=$GB_ROOT/caches/$name/$f/$(basename "$rel" .json); fi
-            GB_KEEP_CACHE=$keep bash "$GB_SERVER_DIR/run_one.sh" "$f" "$t" "$cdir/$rel" \
-                 -s "$stage" --variant "$variant" -m "$m" -n "$nn" -k "$k" "${GEMM_ARGS[@]}" 2>> "$cdir/stderr.log"
-            rc=$?
-            COUNT[$rc]=$(( ${COUNT[$rc]:-0} + 1 ))
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$f" "$stage" "$variant" "$m" "$nn" "$k" "$t" "$rep" "$rc" "$rel" >> "$cdir/runs.tsv"
-            log "[$n/$total] $f $stage/$variant ${m}x${nn}x${k} t=$t r=$rep -> exit $rc"
+            run_point "$f" "$stage" "$variant" "$m" "$nn" "$k" "$t" "$rep"
           done
         done
       done
