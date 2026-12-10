@@ -1,0 +1,12 @@
+# S3 at N=500: PoCL kernel caches (work-group size chosen by PoCL, generated code) at 500 and 504, single runs.
+#   peak: sbatch -p peak --time=00:30:00 src/scripts/server/campaign.sbatch src/scripts/server/campaigns/s3_n500cache.sh
+#   x86:  sbatch --time=00:30:00 src/scripts/server/nas_campaign.sbatch src/scripts/server/campaigns/s3_n500cache.sh
+CAMPAIGN_TAG=S3
+CAMPAIGN_NAME=n500cache
+CONFIGS=("opencl_pocl regblock cols_vec4n_j" "dpcpp_pocl_fma regblock cols_vec4n_j")
+SIZES=("500 500 500" "504 504 504")
+THREADS="node"
+REPS=1
+GEMM_ARGS=(--warmup 0 --reps 1)
+KEEP_CACHES=1
+RUN_TIMEOUT=600

@@ -78,6 +78,12 @@ declare -A GB_DERIVED_FLOWS=(
   [acpp_pocl_novec]="acpp_pocl|POCL_WORK_GROUP_METHOD=loops"
   # dpcpp_pocl_fma (FP contraction) without PoCL vectorization, as dpcpp_pocl_novec (S3: nobr_ best with _novec)
   [dpcpp_pocl_fma_novec]="dpcpp_pocl_fma|POCL_WORK_GROUP_METHOD=loops"
+  # Native CPU thread pool: 64 unpinned workers plus the submitting thread, which waits in a yield loop
+  # (threadpool.hpp wait_for_all_pending_tasks); with 64 cores two threads can share a core and the static split of
+  # the work-groups waits for the slowest worker. One worker less leaves a core for the submitting thread.
+  #   _h63:    SYCL_NATIVE_CPU_HOST_THREADS=63 (overrides the flow's thread count; use with 64 threads only)
+  [dpcpp_native_h63]="dpcpp_native|SYCL_NATIVE_CPU_HOST_THREADS=63"
+  [dpcpp_native_novecz_fma_h63]="dpcpp_native_novecz_fma|SYCL_NATIVE_CPU_HOST_THREADS=63"
   # PoCL's loop vectorizer remarks on stderr (campaign stderr.log): why PoCL does not pack the tile (diagnostic)
   #   _remarks: POCL_VECTORIZER_REMARKS=1
   [opencl_pocl_remarks]="opencl_pocl|POCL_VECTORIZER_REMARKS=1"
