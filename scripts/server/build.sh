@@ -10,6 +10,8 @@
 #   GB_CLEAN=1          delete the build directory first
 #   GB_TEST_THREADS=n   threads for ctest (default 8)
 # Per flow: configure, build, device list (gemm_bench --list-devices), tests.
+#   GB_STACK=llvm22     software stack (env.sh; default llvm21): build/<machine>_llvm22/<flow>, logs
+#                       build_<machine>_llvm22_<flow>.log
 # Log per flow: $GB_ROOT/logs/build_<machine>_<flow>.log; summary table at the end.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
@@ -24,11 +26,12 @@ for f in "${requested[@]}"; do
   case " ${flows[*]} " in *" $b "*) ;; *) flows+=("$b") ;; esac
 done
 mkdir -p "$GB_LOGS" "$GB_BUILD"
+log "software stack $GB_STACK -> $GB_BUILD"
 [ -f "$GB_SRC/SOURCE_VERSION" ] && log "sources: $(tr '\n' ' ' < "$GB_SRC/SOURCE_VERSION")"
 
 declare -A RESULT
 for f in "${flows[@]}"; do
-  logf=$GB_LOGS/build_${GB_MACHINE}_$f.log
+  logf=$GB_LOGS/build_${GB_BUILD_TAG}_$f.log
   dir=$GB_BUILD/$f
   log "$f -> $dir (log: $logf)"
   (
@@ -64,7 +67,7 @@ for f in "${flows[@]}"; do
 done
 
 echo
-echo "build summary ($GB_MACHINE):"
+echo "build summary ($GB_MACHINE, stack $GB_STACK):"
 rc=0
 for f in "${flows[@]}"; do
   printf '  %-22s %s\n' "$f" "${RESULT[$f]}"

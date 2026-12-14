@@ -1,4 +1,8 @@
 # Flow definitions (sourced by env.sh): which modules, how to configure, how to run.
+# Modules below for the software stack llvm21 (default); GB_STACK=llvm22 (env.sh) replaces them per flow_modules:
+#   acpp/88ae0ef_omp -> acpp/f93989d_omp, acpp/88ae0ef_omp_pocl -> acpp/f93989d_omp_pocl,
+#   dpcpp/7.1.0_nativecpu_pocl -> dpcpp/7.1.0_nativecpu_pocl_llvm22, llvm/21.1.8 -> llvm/22.1.8,
+#   pocl/7.2_pthread -> pocl/7.2_llvm22_pthread; dpcpp/7.1.0_nativecpu is the same in both stacks.
 #
 #   flow             module(s)                     build                             run time
 #   acpp_omp_accel   acpp/88ae0ef_omp              acpp, omp.accelerated             OpenMP threads, pinned
@@ -109,24 +113,35 @@ flow_check() {  # <flow>
   esac
 }
 
+# Module names of the software stack (GB_STACK, env.sh)
+gb_stack_llvm() { case ${GB_STACK:-llvm21} in llvm22) echo 22.1.8 ;; *) echo 21.1.8 ;; esac; }
+
 flow_modules() {  # <flow> -> module names
+  local acpp=acpp/88ae0ef_omp sfx=""
+  if [ "${GB_STACK:-llvm21}" = llvm22 ]; then acpp=acpp/f93989d_omp sfx=_llvm22; fi
   case $(flow_base "$1") in
-    acpp_omp_accel|acpp_omp_libonly|acpp_generic) echo acpp/88ae0ef_omp ;;
-    acpp_pocl) echo acpp/88ae0ef_omp_pocl ;;
+    acpp_omp_accel|acpp_omp_libonly|acpp_generic) echo $acpp ;;
+    acpp_pocl) echo ${acpp}_pocl ;;
     dpcpp_native|dpcpp_native_novecz|dpcpp_native_vec|dpcpp_native_novecz_fma|dpcpp_native_novecz_nolv)
       echo dpcpp/7.1.0_nativecpu ;;
-    dpcpp_pocl|dpcpp_pocl_fma|dpcpp_pocl_noearly) echo dpcpp/7.1.0_nativecpu_pocl ;;
-    omp_twin) echo llvm/21.1.8 ;;
-    opencl_pocl) echo pocl/7.2_pthread ;;
+    dpcpp_pocl|dpcpp_pocl_fma|dpcpp_pocl_noearly) echo dpcpp/7.1.0_nativecpu_pocl$sfx ;;
+    omp_twin) echo llvm/$(gb_stack_llvm) ;;
+    opencl_pocl) echo pocl/7.2${sfx}_pthread ;;
   esac
 }
 
-# Clean module environment with only the flow's modules
+# Clean module environment with only the flow's modules. Every llvm module loaded (directly or as a dependency)
+# must be the one of the software stack, so one process never mixes two LLVM versions.
 flow_load() {  # <flow>
   module purge
   module use "$GB_MODULE_TREE"
-  local m
+  local m l
   for m in $(flow_modules "$1"); do module load "$m" || die "module load $m failed"; done
+  for l in $(module -t list 2>&1 | awk '/^llvm\//{print $1}'); do
+    if [ "$l" != "llvm/$(gb_stack_llvm)" ]; then   # exit 3 = ERROR in runs.tsv (not 1 = VERIFY_FAIL)
+      echo "error: flow $1, stack $GB_STACK: module $l loaded, expected llvm/$(gb_stack_llvm)" >&2; exit 3
+    fi
+  done
 }
 
 # CMake options of the flow -> array FLOW_CMAKE_ARGS (after flow_load)

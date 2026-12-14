@@ -79,6 +79,7 @@ cd ~/SYCL_RISC_V_Project/GEMM_Benchmark
 sbatch -p peak src/scripts/server/build.sbatch                  # all flows of the machine
 sbatch -p peak src/scripts/server/build.sbatch acpp_omp_accel   # single flows
 sbatch -p peak --export=ALL,GB_CLEAN=1 src/scripts/server/build.sbatch
+sbatch -p peak --export=ALL,GB_STACK=llvm22 src/scripts/server/build.sbatch   # LLVM-22 software stack (see Flows)
 ```
 
 Per flow: module load, CMake, build, `gemm_bench --list-devices`, `ctest`; logs in
@@ -140,6 +141,16 @@ markers). Nothing is ever deleted, the server is only read, and local files newe
 | `dpcpp_pocl` | `dpcpp/7.1.0_nativecpu_pocl` | DPC++ `spir64` (JIT by PoCL) | PoCL pthread, `POCL_AFFINITY=1` |
 | `omp_twin` | `llvm/21.1.8` | clang++, `SYCL_IMPL=none` | OpenMP, as above |
 | `opencl_pocl` | `pocl/7.2_pthread` | clang++, `SYCL_IMPL=none_opencl` (OpenCL C kernels, JIT by PoCL) | PoCL pthread, `POCL_AFFINITY=1` |
+
+Modules above = software stack `llvm21` (default). `GB_STACK=llvm22` (environment, e.g. `sbatch --export=ALL,GB_STACK=llvm22 ...`)
+or `STACK=llvm22` in a campaign definition switches all flows to the LLVM-22 set: `acpp/f93989d_omp(_pocl)`,
+`dpcpp/7.1.0_nativecpu_pocl_llvm22`, `llvm/22.1.8` (omp_twin), `pocl/7.2_llvm22_pthread`; `dpcpp/7.1.0_nativecpu` is the
+same in both. The stacks build into separate directories (`build/<machine>/`, `build/<machine>_llvm22/`; logs
+`build_<machine>[_llvm22]_<flow>.log`), so a campaign uses the binaries of its stack; `campaign.json` records `stack` and
+`flow_modules`. A run whose loaded `llvm/` module is not the stack's ends with exit code 3 (ERROR).
+Before the measurements, every campaign writes `toolchain/<flow>.txt` (`toolchain_record.sh`): modules, environment,
+devices and the shared libraries a short probe run of the flow loads (libLLVM, libpocl, libomp, AdaptiveCpp, ...).
+Check after pulling: `python3 analysis/check_toolchain.py <campaign dir> --require-record` (analysis directory).
 
 Derived flows (`GB_DERIVED_FLOWS` in `flows.sh`): the binary and modules of a base flow plus extra run-time
 environment variables (e.g. `[acpp_generic_adapt0]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=0"`); they are not

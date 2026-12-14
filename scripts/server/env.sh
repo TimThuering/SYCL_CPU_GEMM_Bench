@@ -2,7 +2,8 @@
 #
 # Directory layout on the server (GB_ROOT = parent of the synced src/):
 #   $GB_ROOT/src/       synced sources (scripts/local/sync_to_server.sh)
-#   $GB_ROOT/build/<machine>/<flow>/   (third-party sources fetched by CMake FetchContent per build)
+#   $GB_ROOT/build/<machine>/<flow>/   (third-party sources fetched by CMake FetchContent per build;
+#                                       software stack llvm22: build/<machine>_llvm22/<flow>/)
 #   $GB_ROOT/results/<campaign>/
 #   $GB_ROOT/logs/
 
@@ -26,7 +27,23 @@ if [ -z "${GB_MACHINE:-}" ]; then
   esac
 fi
 [ -f "$GB_SERVER_DIR/machines/$GB_MACHINE.sh" ] || die "no machine profile machines/$GB_MACHINE.sh"
-GB_BUILD=$GB_BUILD_ROOT/$GB_MACHINE
+
+# Software stack = the module set of all flows (flows.sh, flow_modules):
+#   llvm21 (default)  LLVM 21.1.8, AdaptiveCpp 88ae0ef, PoCL 7.2 on LLVM 21
+#   llvm22            LLVM 22.1.8, AdaptiveCpp f93989d, PoCL 7.2 on LLVM 22 (DPC++ 7.1.0 in both)
+# Selected with GB_STACK=<stack> in the environment or STACK=<stack> in a campaign definition (campaign.sh).
+# Each stack builds into its own directory and writes its own build logs: GB_BUILD_TAG = <machine> | <machine>_llvm22.
+GB_STACK_FROM_ENV=${GB_STACK:-}
+gb_set_stack() {  # <stack>
+  case $1 in
+    llvm21) GB_BUILD_TAG=$GB_MACHINE ;;
+    llvm22) GB_BUILD_TAG=${GB_MACHINE}_llvm22 ;;
+    *) die "unknown software stack '$1' (llvm21 | llvm22)" ;;
+  esac
+  export GB_STACK=$1
+  GB_BUILD=$GB_BUILD_ROOT/$GB_BUILD_TAG
+}
+gb_set_stack "${GB_STACK:-llvm21}"
 
 # Environment modules
 if ! type module >/dev/null 2>&1; then

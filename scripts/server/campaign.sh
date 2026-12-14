@@ -20,6 +20,9 @@
 #   CONFIGS         optional array of single configurations "flow stage variant" (e.g. the best configuration per
 #                   flow); replaces the product STAGES x VARIANTS x FLOWS (STAGES / VARIANTS / FLOWS are then derived
 #                   from it); run for every size, thread count and repetition
+#   STACK           optional, software stack llvm21 | llvm22 (env.sh; default: GB_STACK of the environment, else
+#                   llvm21); selects the modules and the build directory of all flows; a GB_STACK in the
+#                   environment that differs is an error
 #   RUN_TIMEOUT     optional, seconds per run (default 3600); a run that exceeds it is killed, recorded
 #                   with exit code 124 (no JSON) and the campaign continues with the next run. Keep
 #                   (number of runs that may hit it) x RUN_TIMEOUT well below the job's walltime: a job
@@ -27,7 +30,9 @@
 #
 # Output: $GB_ROOT/results/<date>_<tag>_<name>/
 #   <host>/<flow>/<stage>.<variant>_m<M>_n<N>_k<K>_t<threads>_r<rep>.json
-#   campaign.json (definition, job, node, source version, exit code counts), runs.tsv, definition copy,
+#   campaign.json (definition, job, node, software stack + modules per flow, source version, exit code counts),
+#   toolchain/<flow>.txt (toolchain_record.sh: modules, environment, devices and the shared libraries a probe run of
+#   the flow loads; written before the measurements, checked by analysis/check_toolchain.py), runs.tsv, definition copy,
 #   SOURCE_VERSION / SOURCE_PATCH copies
 # Snapshot of what the runs execute (the next clean build overwrites build/):
 #   $GB_ROOT/artifacts/<campaign>/bin/gemm_bench.<flow> + build_config.<flow>.hpp, logs/build_<machine>_<flow>.log,
@@ -40,9 +45,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 [ $# -eq 1 ] || die "usage: $0 <definition>"
 def=$(realpath "$1"); [ -f "$def" ] || die "no definition $1"
 FLOWS=$GB_FLOWS; REPS=1; GEMM_ARGS=(); SIZES=(); STAGES=""; VARIANTS="base"; THREADS=""; CAMPAIGN_TAG=""; CAMPAIGN_NAME=""
-RUN_TIMEOUT=3600; KEEP_CACHES=0; CONFIGS=()
+RUN_TIMEOUT=3600; KEEP_CACHES=0; CONFIGS=(); STACK=""
 # shellcheck source=/dev/null
 source "$def"
+# Software stack of the definition (exported: run_one.sh reads GB_STACK)
+if [ -n "$STACK" ]; then
+  [ -z "$GB_STACK_FROM_ENV" ] || [ "$GB_STACK_FROM_ENV" = "$STACK" ] ||
+    die "$def: STACK=$STACK, but GB_STACK=$GB_STACK_FROM_ENV in the environment"
+  gb_set_stack "$STACK"
+fi
 # Definitions may spread lists over several lines: one line each (campaign.json, runs.tsv)
 STAGES=$(echo $STAGES); VARIANTS=$(echo $VARIANTS); FLOWS=$(echo $FLOWS)
 # Single configurations instead of the product: the lists only for checks and campaign.json (first occurrence order)
@@ -97,7 +108,7 @@ for f in $FLOWS; do
   [ -f "$art/bin/gemm_bench.$b" ] && continue
   cp -p "$GB_BUILD/$b/gemm_bench" "$art/bin/gemm_bench.$b"
   if [ -f "$GB_BUILD/$b/generated/build_config.hpp" ]; then cp -p "$GB_BUILD/$b/generated/build_config.hpp" "$art/bin/build_config.$b.hpp"; fi
-  if [ -f "$GB_LOGS/build_${GB_MACHINE}_$b.log" ]; then cp -p "$GB_LOGS/build_${GB_MACHINE}_$b.log" "$art/logs/"; fi
+  if [ -f "$GB_LOGS/build_${GB_BUILD_TAG}_$b.log" ]; then cp -p "$GB_LOGS/build_${GB_BUILD_TAG}_$b.log" "$art/logs/"; fi
 done
 printf 'flow\tstage\tvariant\tm\tn\tk\tthreads\trep\texit_code\tfile\n' > "$cdir/runs.tsv"
 
@@ -108,6 +119,8 @@ write_campaign_json() {  # <end time or empty>
     echo "  \"name\": $(json_str "$name"),"
     echo "  \"tag\": $(json_str "$CAMPAIGN_TAG"),"
     echo "  \"machine\": $(json_str "$GB_MACHINE"),"
+    echo "  \"stack\": $(json_str "$GB_STACK"),"
+    echo "  \"flow_modules\": {$(for f in $FLOWS; do printf '"%s": %s, ' "$f" "$(json_str "$(flow_modules "$f")")"; done | sed 's/, $//')},"
     echo "  \"host\": $(json_str "$host"),"
     echo "  \"slurm_job_id\": $(json_str "${SLURM_JOB_ID:-}"),"
     echo "  \"start\": $(json_str "$start"),"
@@ -132,6 +145,12 @@ write_campaign_json() {  # <end time or empty>
 declare -A COUNT
 start=$(date '+%Y-%m-%dT%H:%M:%S%z')
 write_campaign_json ""
+# Toolchain record per flow, in the flow's run-time environment (a short probe run, before the measurements)
+mkdir -p "$cdir/toolchain"
+for f in $FLOWS; do
+  bash "$GB_SERVER_DIR/toolchain_record.sh" "$f" "$cdir/toolchain/$f.txt"
+  log "toolchain record $f: exit $? -> toolchain/$f.txt"
+done
 # One run (flow, stage, variant, size m nn k, threads, repetition)
 run_point() {  # <flow> <stage> <variant> <m> <n> <k> <threads> <rep>
   local f=$1 stage=$2 variant=$3 m=$4 nn=$5 k=$6 t=$7 rep=$8 rel keep rc
@@ -158,7 +177,7 @@ if [ ${#CONFIGS[@]} -gt 0 ]; then
 else
   total=$(( REPS * $(wc -w <<< "$STAGES") * $(wc -w <<< "$VARIANTS") * ${#SIZES[@]} * ${#threads_list[@]} * $(wc -w <<< "$FLOWS") ))
 fi
-log "campaign $name on $host: $total runs (timeout per run ${RUN_TIMEOUT} s) -> $cdir"
+log "campaign $name on $host, software stack $GB_STACK: $total runs (timeout per run ${RUN_TIMEOUT} s) -> $cdir"
 
 n=0
 for ((rep = 0; rep < REPS; rep++)); do
