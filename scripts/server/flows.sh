@@ -74,6 +74,15 @@ declare -A GB_DERIVED_FLOWS=(
   #   _h63:    SYCL_NATIVE_CPU_HOST_THREADS=63 (overrides the flow's thread count; use with 64 threads only)
   [dpcpp_native_h63]="dpcpp_native|SYCL_NATIVE_CPU_HOST_THREADS=63"
   [dpcpp_native_novecz_fma_h63]="dpcpp_native_novecz_fma|SYCL_NATIVE_CPU_HOST_THREADS=63"
+  [dpcpp_native_novecz_h63]="dpcpp_native_novecz|SYCL_NATIVE_CPU_HOST_THREADS=63"
+  # AdaptiveCpp adaptivity level of the SSCP JIT (acpp_generic, acpp_pocl; default 1). Level 2 additionally hardwires
+  # kernel arguments that were invariant in earlier application runs (appdb), so it only acts with a persistent
+  # cache (campaign PRIME). _adapt1 sets the default explicitly: the primed control with the same flow environment.
+  #   _adapt1: ACPP_ADAPTIVITY_LEVEL=1     _adapt2: ACPP_ADAPTIVITY_LEVEL=2
+  [acpp_generic_adapt1]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=1"
+  [acpp_generic_adapt2]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=2"
+  [acpp_pocl_adapt1]="acpp_pocl|ACPP_ADAPTIVITY_LEVEL=1"
+  [acpp_pocl_adapt2]="acpp_pocl|ACPP_ADAPTIVITY_LEVEL=2"
   [opencl_pocl_thp]="opencl_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
 )
 

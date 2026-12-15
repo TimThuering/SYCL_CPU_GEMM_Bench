@@ -93,19 +93,22 @@ Known test failures: stage `ref` on the PoCL flows (harness test only; see `docs
 ```bash
 sbatch -p peak src/scripts/server/campaign.sbatch src/scripts/server/campaigns/smoke.sh
 sbatch -p peak --export=ALL,STAGE=naive src/scripts/server/campaign.sbatch src/scripts/server/campaigns/stage_dev.sh
-sbatch -p peak --time=12:00:00 --export=ALL,STAGE=naive src/scripts/server/campaign.sbatch src/scripts/server/campaigns/stage_final.sh
+sbatch -p peak --nodelist=mc-peak-1 --time=02:00:00 --export=ALL,PART=s3 src/scripts/server/campaign.sbatch src/scripts/server/campaigns/final.sh
 ```
 
-`stage_dev.sh`: one process per point (development loop). `stage_final.sh`: 5 processes per point, the whole
-node, tag `final` (sorted into `data/final/`). Both take `CAMPAIGN_VARIANTS` and `CAMPAIGN_FLOWS` from the
-environment (e.g. `--export=ALL,STAGE=naive,CAMPAIGN_VARIANTS="base simd_j"`).
+`stage_dev.sh`: one process per point (development loop); takes `CAMPAIGN_VARIANTS` and `CAMPAIGN_FLOWS` from the
+environment (e.g. `--export=ALL,STAGE=naive,CAMPAIGN_VARIANTS="base simd_j"`). `final.sh`: the paper configurations
+per stage (`PART=s1 | s2 | s2slow | s3`), 5 processes per configuration, tag `final` (sorted into `data/final/`);
+`CHECK=1` runs the same configurations once (tag `check`) as a check before the final campaign.
 
 A campaign definition (`scripts/server/campaigns/*.sh`) lists tag, name, stages, kernel variants
 (`VARIANTS`, default `base`), sizes, thread counts, flows, repetitions, the timeout per run and further
 `gemm_bench` options; see the header of `campaign.sh`. A (stage, variant) a flow does not register is
 recorded as UNSUPPORTED (exit code 4). `KEEP_CACHES=1` keeps the PoCL / ACpp caches of every run (incl. PoCL's intermediate
 compiler files) under `caches/` for inspecting the generated code; such runs are not meant for measurements
-(`s1_cache.sh`). Without it, every run compiles into a fresh temporary cache that is deleted afterwards. Flows of the list that
+(`s1_cache.sh`). Without it, every run compiles into a fresh temporary cache that is deleted afterwards. `PRIME=n`
+runs every point n times unmeasured first and lets all its runs share one persistent cache (AdaptiveCpp adaptivity
+level 2, `adapt2.sh`; `PRIME_FLOWS` limits it to some flows). Flows of the list that
 are not built are skipped with a warning and listed in `campaign.json` (`flows_skipped`). Single runs:
 `bash src/scripts/server/run_one.sh <flow> <threads> <out.json> -s naive --size 1000`.
 

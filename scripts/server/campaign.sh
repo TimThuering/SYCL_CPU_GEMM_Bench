@@ -27,6 +27,14 @@
 #                   with exit code 124 (no JSON) and the campaign continues with the next run. Keep
 #                   (number of runs that may hit it) x RUN_TIMEOUT well below the job's walltime: a job
 #                   killed by Slurm loses all remaining runs (stages are the outer loop).
+#   PRIME           optional, number of priming runs per point (default 0): before the first measured run of a
+#                   (flow, stage, variant, size, threads) point, PRIME unmeasured runs with the same options fill a
+#                   persistent cache directory $GB_ROOT/caches/<campaign>/prime/<flow>/<point>/ (run_one.sh
+#                   GB_CACHE_DIR), which all repetitions of that point then reuse (for AdaptiveCpp adaptivity level 2,
+#                   which needs earlier application runs in its appdb); priming results in prime/<host>/<flow>/,
+#                   listed in prime.tsv. Not together with KEEP_CACHES
+#   PRIME_FLOWS     optional, the flows that are primed (default: all flows of the campaign); the others run with
+#                   fresh caches as usual
 #
 # Output: $GB_ROOT/results/<date>_<tag>_<name>/
 #   <host>/<flow>/<stage>.<variant>_m<M>_n<N>_k<K>_t<threads>_r<rep>.json
@@ -45,7 +53,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 [ $# -eq 1 ] || die "usage: $0 <definition>"
 def=$(realpath "$1"); [ -f "$def" ] || die "no definition $1"
 FLOWS=$GB_FLOWS; REPS=1; GEMM_ARGS=(); SIZES=(); STAGES=""; VARIANTS="base"; THREADS=""; CAMPAIGN_TAG=""; CAMPAIGN_NAME=""
-RUN_TIMEOUT=3600; KEEP_CACHES=0; CONFIGS=(); STACK=""
+RUN_TIMEOUT=3600; KEEP_CACHES=0; CONFIGS=(); STACK=""; PRIME=0; PRIME_FLOWS=""
 # shellcheck source=/dev/null
 source "$def"
 # Software stack of the definition (exported: run_one.sh reads GB_STACK)
@@ -73,6 +81,10 @@ fi
 [[ $RUN_TIMEOUT =~ ^[1-9][0-9]*$ ]] || die "RUN_TIMEOUT must be a positive number of seconds"
 for v in $VARIANTS; do [[ $v =~ ^[a-z0-9_]{1,32}$ ]] || die "invalid variant name '$v'"; done
 [ -n "$VARIANTS" ] || die "VARIANTS must not be empty"
+[[ $PRIME =~ ^[0-9]+$ ]] || die "PRIME must be a number of runs"
+[ "$PRIME" = 0 ] || [ "$KEEP_CACHES" != 1 ] || die "PRIME and KEEP_CACHES are exclusive"
+PRIME_FLOWS=$(echo ${PRIME_FLOWS:-$FLOWS})
+for f in $PRIME_FLOWS; do case " $FLOWS " in *" $f "*) ;; *) die "PRIME_FLOWS: $f is not a flow of the campaign" ;; esac; done
 export GB_RUN_TIMEOUT=$RUN_TIMEOUT   # read by run_one.sh
 # Flows without a binary (e.g. failed configure) are skipped, so one broken flow does not cost the others
 built=""; FLOWS_SKIPPED=""
@@ -111,6 +123,7 @@ for f in $FLOWS; do
   if [ -f "$GB_LOGS/build_${GB_BUILD_TAG}_$b.log" ]; then cp -p "$GB_LOGS/build_${GB_BUILD_TAG}_$b.log" "$art/logs/"; fi
 done
 printf 'flow\tstage\tvariant\tm\tn\tk\tthreads\trep\texit_code\tfile\n' > "$cdir/runs.tsv"
+if [ "$PRIME" -gt 0 ]; then printf 'flow\tstage\tvariant\tm\tn\tk\tthreads\tprime\texit_code\tfile\n' > "$cdir/prime.tsv"; fi
 
 json_str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 write_campaign_json() {  # <end time or empty>
@@ -134,6 +147,8 @@ write_campaign_json() {  # <end time or empty>
     echo "  \"reps\": $REPS,"
     echo "  \"run_timeout_s\": $RUN_TIMEOUT,"
     echo "  \"keep_caches\": $([ "$KEEP_CACHES" = 1 ] && echo true || echo false),"
+    echo "  \"prime\": $PRIME,"
+    echo "  \"prime_flows\": $(json_str "$([ "$PRIME" -gt 0 ] && echo "$PRIME_FLOWS")"),"
     echo "  \"artifacts\": $(json_str "artifacts/$name"),"
     echo "  \"gemm_args\": $(json_str "${GEMM_ARGS[*]}"),"
     echo "  \"source_version\": $(json_str "$(tr '\n' ' ' < "$GB_SRC/SOURCE_VERSION" 2>/dev/null)"),"
@@ -153,12 +168,28 @@ for f in $FLOWS; do
 done
 # One run (flow, stage, variant, size m nn k, threads, repetition)
 run_point() {  # <flow> <stage> <variant> <m> <n> <k> <threads> <rep>
-  local f=$1 stage=$2 variant=$3 m=$4 nn=$5 k=$6 t=$7 rep=$8 rel keep rc
+  local f=$1 stage=$2 variant=$3 m=$4 nn=$5 k=$6 t=$7 rep=$8 rel keep rc point persist p prel
   n=$((n + 1))
-  rel=$host/$f/${stage}.${variant}_m${m}_n${nn}_k${k}_t${t}_r${rep}.json
+  point=${stage}.${variant}_m${m}_n${nn}_k${k}_t${t}
+  rel=$host/$f/${point}_r${rep}.json
   keep=""
   if [ "$KEEP_CACHES" = 1 ]; then keep=$GB_ROOT/caches/$name/$f/$(basename "$rel" .json); fi
-  GB_KEEP_CACHE=$keep bash "$GB_SERVER_DIR/run_one.sh" "$f" "$t" "$cdir/$rel" \
+  persist=""
+  if [ "$PRIME" -gt 0 ] && [[ " $PRIME_FLOWS " == *" $f "* ]]; then
+    persist=$GB_ROOT/caches/$name/prime/$f/$point
+    # priming once per point, before its first measured run
+    if [ ! -e "$persist" ]; then
+      for ((p = 0; p < PRIME; p++)); do
+        prel=prime/$host/$f/${point}_p${p}.json
+        GB_CACHE_DIR=$persist bash "$GB_SERVER_DIR/run_one.sh" "$f" "$t" "$cdir/$prel" \
+             -s "$stage" --variant "$variant" -m "$m" -n "$nn" -k "$k" "${GEMM_ARGS[@]}" 2>> "$cdir/stderr.log"
+        rc=$?
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$f" "$stage" "$variant" "$m" "$nn" "$k" "$t" "$p" "$rc" "$prel" >> "$cdir/prime.tsv"
+        log "  priming $((p + 1))/$PRIME $f $stage/$variant ${m}x${nn}x${k} t=$t -> exit $rc"
+      done
+    fi
+  fi
+  GB_KEEP_CACHE=$keep GB_CACHE_DIR=$persist bash "$GB_SERVER_DIR/run_one.sh" "$f" "$t" "$cdir/$rel" \
        -s "$stage" --variant "$variant" -m "$m" -n "$nn" -k "$k" "${GEMM_ARGS[@]}" 2>> "$cdir/stderr.log"
   rc=$?
   COUNT[$rc]=$(( ${COUNT[$rc]:-0} + 1 ))

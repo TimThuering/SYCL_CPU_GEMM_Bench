@@ -1,0 +1,69 @@
+# Final campaigns (paper numbers, SG2044, software stack llvm22): per stage the base configuration of every flow and
+# the configurations that equalized it (S1 / S2 fixes, S3 intermediate steps and final tile). N=1000 unpadded,
+# 64 threads, 5 processes per configuration; warm-up / timed iterations per stage (>= ~1 s of warm-up, S3 long enough
+# for the Native CPU start phase, F-S3-32). Results are sorted into data/final/ (tag "final").
+# Options (environment):
+#   PART    s1 | s2 | s2slow | s3   (s2slow: the two PoCL interchange base runs at ~15 s per iteration, F-S2-01,
+#           with few iterations; s2 has all other S2 configurations)
+#   CHECK=1 check run before the final campaign: same configurations and iterations, 1 process, tag "check"
+#           (data/dev/check/); compared with the LLVM-21 data by analysis/llvm22_check.py
+# All parts on one node (--nodelist), the same node as the check runs:
+#   sbatch -p peak --nodelist=mc-peak-1 --time=02:00:00 --export=ALL,PART=s1 src/scripts/server/campaign.sbatch src/scripts/server/campaigns/final.sh
+#   (likewise PART=s2, s2slow, s3; CHECK=1 for the check run, --time=00:30:00 is enough then)
+#
+# Runtime estimate (LLVM-21 GF/s): S1 12 x ~5-30 s, S2 12 x ~5-15 s, S2 slow 2 x ~2 min, S3 34 x ~5-25 s per process
+# (incl. JIT and the host verification), i.e. ~15 min for the check, ~1.5 h for all parts with REPS=5.
+PART=${PART:-}
+case $PART in
+  s1)
+    CONFIGS=("omp_twin naive base" "acpp_omp_accel naive base" "acpp_omp_libonly naive base" "acpp_generic naive base"
+             "acpp_pocl naive base" "opencl_pocl naive base" "dpcpp_pocl naive base"
+             "dpcpp_native naive base" "dpcpp_native_novecz naive base"
+             # fixes: explicit work-group size (acpp_pocl: no bounds check -> PoCL loop swap; Native CPU: Vecz runs)
+             "acpp_pocl naive explicit_wg" "dpcpp_native naive explicit_wg"
+             # Native CPU thread pool with one worker less (F-S3-32), first time in S1
+             "dpcpp_native_h63 naive explicit_wg")
+    GEMM_ARGS=(--warmup 5 --reps 15) ;;
+  s2)
+    CONFIGS=("omp_twin interchange base" "acpp_omp_accel interchange base" "acpp_omp_libonly interchange base"
+             "acpp_generic interchange base" "acpp_pocl interchange base"
+             "dpcpp_native interchange base" "dpcpp_native_novecz interchange base"
+             # fix of the three PoCL paths: no loop swap + explicit work-group size (F-S2-01)
+             "acpp_pocl_noswap interchange explicit_wg" "opencl_pocl_noswap interchange explicit_wg"
+             "dpcpp_pocl_noswap interchange explicit_wg"
+             # Native CPU thread pool with one worker less, first time in S2
+             "dpcpp_native_h63 interchange base" "dpcpp_native_novecz_h63 interchange base")
+    GEMM_ARGS=(--warmup 20 --reps 40) ;;
+  s2slow)
+    CONFIGS=("opencl_pocl interchange base" "dpcpp_pocl interchange base")
+    GEMM_ARGS=(--warmup 1 --reps 3) ;;
+  s3)
+    # per flow: base, intermediate steps, final tile (S3_overview.md section 21)
+    CONFIGS=("omp_twin regblock base" "omp_twin regblock cols_novk_unroll_t4x8" "omp_twin regblock fc_cols_novk_unroll_t4x8"
+             "omp_twin regblock cols_vec4n_ext_j")
+    for f in acpp_omp_accel acpp_omp_libonly acpp_generic; do
+      CONFIGS+=("$f regblock base" "$f regblock cols_novk_unroll_t4x8" "$f regblock cols_vec4n_j" "$f regblock cols_vec4n_ext_j")
+    done
+    CONFIGS+=("acpp_pocl regblock base" "acpp_pocl regblock cols_novk_unroll_t4x8" "acpp_pocl regblock nobr_cols_novk_unroll_t4x8"
+              "acpp_pocl regblock cols_vec4n_ext_j"
+              "opencl_pocl regblock base" "opencl_pocl regblock cols_novk_unroll_t4x8" "opencl_pocl regblock cols_vec4n_j"
+              "dpcpp_pocl regblock base" "dpcpp_pocl regblock nobr_cols_novk_unroll_t4x8" "dpcpp_pocl regblock cols_vec4n_j"
+              "dpcpp_pocl_fma regblock cols_vec4n_j"
+              "dpcpp_native regblock base" "dpcpp_native regblock fc_cols_novk_unroll_t4x8"
+              "dpcpp_native_h63 regblock fc_cols_novk_unroll_t4x8"
+              "dpcpp_native_novecz regblock base" "dpcpp_native_novecz regblock cols_vec4n_j"
+              "dpcpp_native_novecz_fma regblock cols_vec4n_j" "dpcpp_native_novecz_fma_h63 regblock cols_vec4n_j")
+    GEMM_ARGS=(--warmup 50 --reps 50) ;;
+  *) echo "final.sh: PART must be s1, s2, s2slow or s3 (got '$PART')" >&2; exit 1 ;;
+esac
+STACK=llvm22
+SIZES=("1000 1000 1000")
+THREADS="node"
+if [ "${CHECK:-0}" = 1 ]; then
+  CAMPAIGN_TAG=check; REPS=1
+else
+  CAMPAIGN_TAG=final; REPS=5
+fi
+CAMPAIGN_NAME=$PART
+# slowest run: PoCL interchange base, ~5 iterations of ~15 s plus the cold iteration
+RUN_TIMEOUT=900

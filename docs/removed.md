@@ -53,3 +53,4 @@ own copy (`definition.sh`), and `git show 86dd6a9:scripts/server/campaigns/<file
 | `s3_i2.sh`, `s3_icache.sh` | `dpcpp_pocl_noearly`, `ufc_` |
 | `s3_j.sh`, `s3_jcache.sh` | `fc_nobr_`, `dpcpp_pocl_fma_novec`, `_cbs`, `opencl_pocl_remarks` |
 | `s3_native.sh` | `dpcpp_native_vec`, `dpcpp_native_novecz_nolv` |
+| `stage_final.sh` | replaced by `final.sh` (configurations per stage instead of all flows x one variant, N=1000 only) |

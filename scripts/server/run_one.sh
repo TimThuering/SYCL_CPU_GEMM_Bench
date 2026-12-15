@@ -10,7 +10,11 @@
 # cold iteration always includes the kernel compilation; it is deleted afterwards.
 # GB_KEEP_CACHE=<dir> (opt-in, for inspecting the generated code; not for measurements): the caches go to <dir>
 # (must not exist yet, so it is fresh as well) and are kept; PoCL also keeps its intermediate compiler files
-# (POCL_LEAVE_KERNEL_COMPILER_TEMP_FILES=1: parallel.bc etc.). Exit code = the one of gemm_bench
+# (POCL_LEAVE_KERNEL_COMPILER_TEMP_FILES=1: parallel.bc etc.).
+# GB_CACHE_DIR=<dir> (opt-in, for priming: campaign.sh PRIME): persistent caches, shared by consecutive runs of the
+# same configuration; <dir> is created if missing, reused if present and kept (AdaptiveCpp's appdb then sees the
+# earlier runs, as needed by adaptivity level 2). Exclusive with GB_KEEP_CACHE.
+# Exit code = the one of gemm_bench
 # (0 OK, 1 VERIFY_FAIL, 2 usage, 3 ERROR, 4 UNSUPPORTED; 124 timeout, GB_RUN_TIMEOUT seconds, default 3600).
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
@@ -23,10 +27,15 @@ bin=$GB_BUILD/$(flow_base "$flow")/gemm_bench   # derived flows use the base flo
 mkdir -p "$(dirname "$out")"
 
 keep=${GB_KEEP_CACHE:-}
+persist=${GB_CACHE_DIR:-}
+[ -z "$keep" ] || [ -z "$persist" ] || die "GB_KEEP_CACHE and GB_CACHE_DIR are exclusive"
 if [ -n "$keep" ]; then
   [ ! -e "$keep" ] || die "GB_KEEP_CACHE=$keep exists already (must be a new directory)"
   mkdir -p "$keep" || die "cannot create $keep"
   cache=$keep
+elif [ -n "$persist" ]; then
+  mkdir -p "$persist" || die "cannot create $persist"
+  cache=$persist
 else
   cache=$(mktemp -d "${TMPDIR:-/tmp}/gemm-cache.XXXXXX")
   trap 'rm -rf "$cache"' EXIT
