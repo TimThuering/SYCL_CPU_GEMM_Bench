@@ -11,12 +11,9 @@
 #   acpp_pocl        acpp/88ae0ef_omp_pocl         acpp (OpenCL backend), generic    PoCL pthread, POCL_AFFINITY
 #   dpcpp_native     dpcpp/7.1.0_nativecpu         DPC++ native_cpu (Vecz)           Native CPU pool, not pinned
 #   dpcpp_native_novecz  dpcpp/7.1.0_nativecpu     DPC++ native_cpu, Vecz off        Native CPU pool, not pinned
-#   dpcpp_native_vec     dpcpp/7.1.0_nativecpu     as dpcpp_native, vector variants built (experimental)
 #   dpcpp_native_novecz_fma  dpcpp/7.1.0_nativecpu as dpcpp_native_novecz, -ffp-contract=fast
-#   dpcpp_native_novecz_nolv dpcpp/7.1.0_nativecpu as dpcpp_native_novecz, -fno-vectorize (no loop vectorizer)
 #   dpcpp_pocl       dpcpp/7.1.0_nativecpu_pocl    DPC++ spir64 (JIT by PoCL)        PoCL pthread, POCL_AFFINITY
 #   dpcpp_pocl_fma   dpcpp/7.1.0_nativecpu_pocl    as dpcpp_pocl, -ffp-contract=fast PoCL pthread, POCL_AFFINITY
-#   dpcpp_pocl_noearly dpcpp/7.1.0_nativecpu_pocl  as dpcpp_pocl, -fno-sycl-early-optimizations (unoptimized SPIR-V)
 #   omp_twin         llvm/21.1.8                   clang++, SYCL_IMPL=none           OpenMP threads, pinned
 #   opencl_pocl      pocl/7.2_pthread              clang++, SYCL_IMPL=none_opencl    PoCL pthread, POCL_AFFINITY
 #                                                  (kernels: OpenCL C, JIT by PoCL)
@@ -27,14 +24,14 @@
 # Fixes that need other compiler flags are new flows above (own build, e.g. dpcpp_native_novecz).
 # Fixes that only need a different run-time environment are DERIVED flows (below): same binary and modules
 # as their base flow, plus extra environment variables; nothing is built for them.
+# Flows and variants removed from the suite (dead ends of the analysis): docs/removed.md.
 
 GB_ALL_FLOWS="acpp_omp_accel acpp_omp_libonly acpp_generic acpp_pocl dpcpp_native dpcpp_native_novecz dpcpp_pocl"
-GB_ALL_FLOWS+=" dpcpp_pocl_fma dpcpp_pocl_noearly omp_twin opencl_pocl"
-GB_ALL_FLOWS+=" dpcpp_native_vec dpcpp_native_novecz_fma dpcpp_native_novecz_nolv"
+GB_ALL_FLOWS+=" dpcpp_pocl_fma omp_twin opencl_pocl dpcpp_native_novecz_fma"
 
 # Derived flows: [name]="<base flow>|VAR=value VAR2=value" (values without spaces). Usable everywhere a flow
 # name is (machine profile GB_FLOWS, campaign FLOWS, run_one.sh); the results are stored under the derived name.
-#   e.g. [acpp_generic_adapt0]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=0"
+#   e.g. [omp_twin_nobind]="omp_twin|OMP_PROC_BIND=false"
 declare -A GB_DERIVED_FLOWS=(
   # PoCL work-group compiler (S1 analysis, F-S1-01):
   #   _novec:  work-group method "loops" = work-item loops without vectorization (PoCL vectorizes only with
@@ -46,9 +43,6 @@ declare -A GB_DERIVED_FLOWS=(
   [dpcpp_pocl_novec]="dpcpp_pocl|POCL_WORK_GROUP_METHOD=loops"
   [dpcpp_pocl_noswap]="dpcpp_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0"
   [acpp_pocl_noswap]="acpp_pocl|POCL_FORCE_PARALLEL_OUTER_LOOP=0"
-  #   _cbs:    work-group method "cbs" (continuation-based synchronization) instead of loopvec
-  [opencl_pocl_cbs]="opencl_pocl|POCL_WORK_GROUP_METHOD=cbs"
-  [dpcpp_pocl_cbs]="dpcpp_pocl|POCL_WORK_GROUP_METHOD=cbs"
   # PoCL work-group size (S2 analysis): PoCL's local-size heuristic puts a 1D range of 1000 / 1024 work-items
   # into one work-group (= one thread). A maximum work-group size of 16 gives 125 groups of 8 (N=1000) / 64 groups
   # of 16 (N=1024). Only for launches without an explicit work-group size (AdaptiveCpp always passes its own,
@@ -71,26 +65,15 @@ declare -A GB_DERIVED_FLOWS=(
   [acpp_pocl_thp]="acpp_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
   [dpcpp_native_thp]="dpcpp_native|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
   [dpcpp_pocl_thp]="dpcpp_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
-  # acpp_pocl's cap at ~65 GF/s in S3 (rows / vec_j): PoCL's thread pinning off (POCL_AFFINITY=1 in the base flow)
-  #   _noaff:  POCL_AFFINITY=0
-  [acpp_pocl_noaff]="acpp_pocl|POCL_AFFINITY=0"
-  # acpp_generic faster than acpp_omp_accel with the identical hot loop (S3_g): run-time specialization of the JIT
-  #   _adapt0: ACPP_ADAPTIVITY_LEVEL=0 (no specialization on launch values such as the work-group size)
-  [acpp_generic_adapt0]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=0"
   # acpp_pocl: PoCL vectorizes the k loop of ACpp's SPIR-V (the vectorize(disable) hint does not survive SPIR-V)
   #   _novec:  work-group method "loops" (no loop / SLP vectorization in PoCL), as opencl_pocl_novec / dpcpp_pocl_novec
   [acpp_pocl_novec]="acpp_pocl|POCL_WORK_GROUP_METHOD=loops"
-  # dpcpp_pocl_fma (FP contraction) without PoCL vectorization, as dpcpp_pocl_novec (S3: nobr_ best with _novec)
-  [dpcpp_pocl_fma_novec]="dpcpp_pocl_fma|POCL_WORK_GROUP_METHOD=loops"
   # Native CPU thread pool: 64 unpinned workers plus the submitting thread, which waits in a yield loop
   # (threadpool.hpp wait_for_all_pending_tasks); with 64 cores two threads can share a core and the static split of
   # the work-groups waits for the slowest worker. One worker less leaves a core for the submitting thread.
   #   _h63:    SYCL_NATIVE_CPU_HOST_THREADS=63 (overrides the flow's thread count; use with 64 threads only)
   [dpcpp_native_h63]="dpcpp_native|SYCL_NATIVE_CPU_HOST_THREADS=63"
   [dpcpp_native_novecz_fma_h63]="dpcpp_native_novecz_fma|SYCL_NATIVE_CPU_HOST_THREADS=63"
-  # PoCL's loop vectorizer remarks on stderr (campaign stderr.log): why PoCL does not pack the tile (diagnostic)
-  #   _remarks: POCL_VECTORIZER_REMARKS=1
-  [opencl_pocl_remarks]="opencl_pocl|POCL_VECTORIZER_REMARKS=1"
   [opencl_pocl_thp]="opencl_pocl|GLIBC_TUNABLES=glibc.malloc.hugetlb=1"
 )
 
@@ -122,9 +105,8 @@ flow_modules() {  # <flow> -> module names
   case $(flow_base "$1") in
     acpp_omp_accel|acpp_omp_libonly|acpp_generic) echo $acpp ;;
     acpp_pocl) echo ${acpp}_pocl ;;
-    dpcpp_native|dpcpp_native_novecz|dpcpp_native_vec|dpcpp_native_novecz_fma|dpcpp_native_novecz_nolv)
-      echo dpcpp/7.1.0_nativecpu ;;
-    dpcpp_pocl|dpcpp_pocl_fma|dpcpp_pocl_noearly) echo dpcpp/7.1.0_nativecpu_pocl$sfx ;;
+    dpcpp_native|dpcpp_native_novecz|dpcpp_native_novecz_fma) echo dpcpp/7.1.0_nativecpu ;;
+    dpcpp_pocl|dpcpp_pocl_fma) echo dpcpp/7.1.0_nativecpu_pocl$sfx ;;
     omp_twin) echo llvm/$(gb_stack_llvm) ;;
     opencl_pocl) echo pocl/7.2${sfx}_pthread ;;
   esac
@@ -163,27 +145,16 @@ flow_cmake_args() {  # <flow> (derived flows: the base flow's options)
                       FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
                                        "-DARCH_FLAGS=$arch"
                                        "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch -mllvm -sycl-native-cpu-no-vecz") ;;
-    # S3 Native CPU experiments (own builds): Vecz with the vector variants (device ISA as dpcpp_native); novecz with FP
-    # contraction (its vector code has separate fmul + fadd); novecz without the loop vectorizer (since the I-07 fix it
-    # vectorizes scalar register tiles along k, the vectorize(disable) pragma does not survive the Native CPU pipeline)
-    dpcpp_native_vec) FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
-                                       "-DARCH_FLAGS=$arch" "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch") ;;
+    # S3 Native CPU: novecz with FP contraction (its vector code has separate fmul + fadd otherwise)
     dpcpp_native_novecz_fma)
                       FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
                                        "-DARCH_FLAGS=$arch"
                                        "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch -mllvm -sycl-native-cpu-no-vecz -ffp-contract=fast") ;;
-    dpcpp_native_novecz_nolv)
-                      FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=native_cpu
-                                       "-DARCH_FLAGS=$arch"
-                                       "-DSYCL_EXTRA_FLAGS=-Xsycl-target-frontend=native_cpu $arch -mllvm -sycl-native-cpu-no-vecz -fno-vectorize") ;;
     # spir64: kernels are compiled by PoCL at run time (ISA fixed by the PoCL build); host code native ISA
     dpcpp_pocl)       FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=spir64 "-DARCH_FLAGS=$arch") ;;
     # FP contraction (fused multiply-add): the DPC++ SPIR-V path emits separate fmul + fadd by default (F-S1-05)
     dpcpp_pocl_fma)   FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=spir64 "-DARCH_FLAGS=$arch"
                                        "-DSYCL_EXTRA_FLAGS=-ffp-contract=fast") ;;
-    # device code without DPC++'s LLVM optimizations before the SPIR-V translation: PoCL optimizes it, as in the OpenCL C path
-    dpcpp_pocl_noearly) FLOW_CMAKE_ARGS=("-DCMAKE_CXX_COMPILER=$DPCPP_ROOT/bin/clang++" -DSYCL_IMPL=dpcpp -DSYCL_TARGETS=spir64 "-DARCH_FLAGS=$arch"
-                                       "-DSYCL_EXTRA_FLAGS=-fno-sycl-early-optimizations") ;;
     omp_twin)         FLOW_CMAKE_ARGS=(-DCMAKE_CXX_COMPILER=clang++ -DSYCL_IMPL=none "-DARCH_FLAGS=$arch") ;;
     # OpenCL headers from $POCL_ROOT/include, loader libOpenCL (system on peak, module on blade)
     opencl_pocl)      FLOW_CMAKE_ARGS=(-DCMAKE_CXX_COMPILER=clang++ -DSYCL_IMPL=none_opencl "-DARCH_FLAGS=$arch") ;;
@@ -203,9 +174,9 @@ flow_run_env() {  # <flow> <threads> <cache_dir>
     acpp_pocl)
       export ACPP_VISIBILITY_MASK=ocl ACPP_APPDB_DIR=$cache/acpp
       export POCL_DEVICES=pthread POCL_CPU_MAX_CU_COUNT=$t POCL_AFFINITY=1 POCL_CACHE_DIR=$cache/pocl ;;
-    dpcpp_native|dpcpp_native_novecz|dpcpp_native_vec|dpcpp_native_novecz_fma|dpcpp_native_novecz_nolv)
+    dpcpp_native|dpcpp_native_novecz|dpcpp_native_novecz_fma)
       export ONEAPI_DEVICE_SELECTOR=native_cpu:cpu SYCL_NATIVE_CPU_HOST_THREADS=$t ;;
-    dpcpp_pocl|dpcpp_pocl_fma|dpcpp_pocl_noearly|opencl_pocl)
+    dpcpp_pocl|dpcpp_pocl_fma|opencl_pocl)
       if [ "$f" != opencl_pocl ]; then export ONEAPI_DEVICE_SELECTOR=opencl:cpu; fi
       export POCL_DEVICES=pthread POCL_CPU_MAX_CU_COUNT=$t POCL_AFFINITY=1 POCL_CACHE_DIR=$cache/pocl ;;
   esac

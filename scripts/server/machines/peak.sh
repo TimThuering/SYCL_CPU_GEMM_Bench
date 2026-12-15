@@ -15,7 +15,7 @@ gb_arch() {  # <flow>
   case $1 in
     # DPC++ 7.1 Native CPU: Vecz crashes with V in the device features -> scalar ISA for the Vecz flow;
     # dpcpp_native_novecz gets the vector ISA (LLVM loop vectorizer instead of Vecz)
-    dpcpp_native|dpcpp_native_vec) gb_native_march novec ;;
+    dpcpp_native) gb_native_march novec ;;
     *) gb_native_march vec ;;
   esac
 }

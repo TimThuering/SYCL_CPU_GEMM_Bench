@@ -153,7 +153,7 @@ devices and the shared libraries a short probe run of the flow loads (libLLVM, l
 Check after pulling: `python3 analysis/check_toolchain.py <campaign dir> --require-record` (analysis directory).
 
 Derived flows (`GB_DERIVED_FLOWS` in `flows.sh`): the binary and modules of a base flow plus extra run-time
-environment variables (e.g. `[acpp_generic_adapt0]="acpp_generic|ACPP_ADAPTIVITY_LEVEL=0"`); they are not
+environment variables (e.g. `[omp_twin_nobind]="omp_twin|OMP_PROC_BIND=false"`); they are not
 built separately and their results are stored under the derived name. Fixes that need other compiler flags
 are full flows with their own build (like `dpcpp_native_novecz`).
 
