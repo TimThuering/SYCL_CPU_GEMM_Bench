@@ -14,11 +14,13 @@
 // cols_vecn_j / cols_vec4n_j: run_cols_vecn<W>(): the 4 x 8 tile with the accumulators as named sycl::vec variables
 // (W = 8: one vec<double, 8> per tile row; W = 4: two vec<double, 4> per row), the column work-groups of run_cols();
 // border tiles: scalar code. Counterpart of the OpenCL kernel with RB_VECN (named vector variables instead of an array).
+// cols_marray4n_j: run_cols_vecn<4, true>(): cols_vec4n_j with sycl::marray<double, 4> instead of sycl::vec<double, 4>.
 
 #include <sycl/sycl.hpp>
 
 #include <algorithm>
 #include <cstddef>
+#include <type_traits>
 
 #include "bench/config.hpp"
 #include "gemm_args.hpp"
@@ -80,11 +82,13 @@ namespace kernels::regblock_tile {
         });
     }
 
-    // Full 4 x 8 tile (i, j) with named sycl::vec accumulators; border tiles: the scalar tile code
-    template <int W>
+    // Full 4 x 8 tile (i, j) with named sycl::vec accumulators (MARRAY: sycl::marray, width 4 only); border tiles: the
+    // scalar tile code
+    template <int W, bool MARRAY = false>
     inline void tile_vecn(std::size_t i, std::size_t j, const double *a, const double *b, double *c, std::size_t m,
                           std::size_t n, std::size_t k, std::size_t lda, std::size_t ldb, std::size_t ldc) {
         static_assert(W == 8 || W == 4, "W = 8 or 4");
+        static_assert(!MARRAY || W == 4, "marray only with W = 4");
         const std::size_t i0 = i * 4, j0 = j * 8;
         if (i0 + 4 > m || j0 + 8 > n) {
             gemm::regblock_tile<4, 8, false>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
@@ -111,7 +115,7 @@ namespace kernels::regblock_tile {
                 c[(i0 + 3) * ldc + j0 + jj] = c3[jj];
             }
         } else {
-            using V = sycl::vec<double, 4>;
+            using V = std::conditional_t<MARRAY, sycl::marray<double, 4>, sycl::vec<double, 4>>;
             V c00(0.0), c01(0.0), c10(0.0), c11(0.0), c20(0.0), c21(0.0), c30(0.0), c31(0.0);
             for (std::size_t kk = 0; kk < k; ++kk) {
                 const double *br = b + kk * ldb + j0;
@@ -140,7 +144,7 @@ namespace kernels::regblock_tile {
         }
     }
 
-    template <int W>
+    template <int W, bool MARRAY = false>
     inline void run_cols_vecn(sycl::queue &q, const GemmArgs &g) {
         const double *a = g.a;
         const double *b = g.b;
@@ -153,7 +157,7 @@ namespace kernels::regblock_tile {
         const std::size_t dev_max = q.get_device().get_info<sycl::info::device::max_work_group_size>();
         const std::size_t wg_i = gemm::largest_divisor_at_most(blocks_m, dev_max);  // whole column if allowed
         q.parallel_for(sycl::nd_range<2>{{blocks_m, blocks_n}, {wg_i, 1}}, [=](sycl::nd_item<2> it) {
-            tile_vecn<W>(it.get_global_id(0), it.get_global_id(1), a, b, c, m, n, k, lda, ldb, ldc);
+            tile_vecn<W, MARRAY>(it.get_global_id(0), it.get_global_id(1), a, b, c, m, n, k, lda, ldb, ldc);
         });
     }
 
