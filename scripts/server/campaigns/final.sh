@@ -1,7 +1,8 @@
 # Final campaigns (paper numbers, SG2044, software stack llvm22): per stage the base configuration of every flow and
 # the configurations that equalized it (S1 / S2 fixes, S3 intermediate steps and final tile). N=1000 unpadded,
 # 64 threads, 5 processes per configuration; warm-up / timed iterations per stage (>= ~1 s of warm-up, S3 long enough
-# for the Native CPU start phase, F-S3-32). Results are sorted into data/final/ (tag "final").
+# for the Native CPU start phase, F-S3-32; S1 40 timed iterations: Native CPU alternates between two levels, F-S1-09).
+# Results are sorted into data/final/ (tag "final").
 # Options (environment):
 #   PART    s1 | s2 | s2slow | s3   (s2slow: the two PoCL interchange base runs at ~15 s per iteration, F-S2-01,
 #           with few iterations; s2 has all other S2 configurations)
@@ -11,19 +12,23 @@
 #   sbatch -p peak --nodelist=mc-peak-1 --time=02:00:00 --export=ALL,PART=s1 src/scripts/server/campaign.sbatch src/scripts/server/campaigns/final.sh
 #   (likewise PART=s2, s2slow, s3; CHECK=1 for the check run, --time=00:30:00 is enough then)
 #
-# Runtime estimate (LLVM-21 GF/s): S1 12 x ~5-30 s, S2 12 x ~5-15 s, S2 slow 2 x ~2 min, S3 34 x ~5-25 s per process
+# Runtime estimate (llvm22 check): S1 20 x ~5-12 s, S2 12 x ~5-15 s, S2 slow 2 x ~2 min, S3 34 x ~5-25 s per process
 # (incl. JIT and the host verification), i.e. ~15 min for the check, ~1.5 h for all parts with REPS=5.
 PART=${PART:-}
 case $PART in
   s1)
     CONFIGS=("omp_twin naive base" "acpp_omp_accel naive base" "acpp_omp_libonly naive base" "acpp_generic naive base"
              "acpp_pocl naive base" "opencl_pocl naive base" "dpcpp_pocl naive base"
-             "dpcpp_native naive base" "dpcpp_native_novecz naive base"
-             # fixes: explicit work-group size (acpp_pocl: no bounds check -> PoCL loop swap; Native CPU: Vecz runs)
-             "acpp_pocl naive explicit_wg" "dpcpp_native naive explicit_wg"
-             # Native CPU thread pool with one worker less (F-S3-32), first time in S1
-             "dpcpp_native_h63 naive explicit_wg")
-    GEMM_ARGS=(--warmup 5 --reps 15) ;;
+             "dpcpp_native naive base" "dpcpp_native_novecz naive base")
+    # fix on every flow with work-groups: explicit work-group size (acpp_pocl: no bounds check -> PoCL loop swap;
+    # dpcpp_native: Vecz runs; dpcpp_native_novecz: control without Vecz; other flows: expected neutral)
+    for f in acpp_omp_accel acpp_omp_libonly acpp_generic acpp_pocl opencl_pocl dpcpp_pocl dpcpp_native \
+             dpcpp_native_novecz; do
+      CONFIGS+=("$f naive explicit_wg")
+    done
+    # mechanism controls: PoCL without the loop swap (back to the loop-based level), loop swap without vectorization
+    CONFIGS+=("opencl_pocl_noswap naive base" "acpp_pocl_noswap naive explicit_wg" "opencl_pocl_novec naive base")
+    GEMM_ARGS=(--warmup 10 --reps 40) ;;
   s2)
     CONFIGS=("omp_twin interchange base" "acpp_omp_accel interchange base" "acpp_omp_libonly interchange base"
              "acpp_generic interchange base" "acpp_pocl interchange base"
