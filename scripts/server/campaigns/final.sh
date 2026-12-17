@@ -12,8 +12,9 @@
 #   sbatch -p peak --nodelist=mc-peak-1 --time=02:00:00 --export=ALL,PART=s1 src/scripts/server/campaign.sbatch src/scripts/server/campaigns/final.sh
 #   (likewise PART=s2, s2slow, s3; CHECK=1 for the check run, --time=00:30:00 is enough then)
 #
-# Runtime estimate (llvm22 check): S1 20 x ~5-12 s, S2 12 x ~5-15 s, S2 slow 2 x ~2 min, S3 34 x ~5-25 s per process
-# (incl. JIT and the host verification), i.e. ~15 min for the check, ~1.5 h for all parts with REPS=5.
+# Runtime estimate (llvm22 check): S1 20 x ~5-12 s, S2 13 x ~5-15 s + 2 x ~2 min (one work-group, ~1.7 s per
+# iteration), S2 slow 2 x ~2 min, S3 34 x ~5-25 s per process (incl. JIT and the host verification), i.e. ~15 min for
+# the check, ~1.5 h for all parts with REPS=5 (S2 ~30 min).
 PART=${PART:-}
 case $PART in
   s1)
@@ -36,8 +37,12 @@ case $PART in
              # fix of the three PoCL paths: no loop swap + explicit work-group size (F-S2-01)
              "acpp_pocl_noswap interchange explicit_wg" "opencl_pocl_noswap interchange explicit_wg"
              "dpcpp_pocl_noswap interchange explicit_wg"
-             # Native CPU thread pool with one worker less, first time in S2
-             "dpcpp_native_h63 interchange base" "dpcpp_native_novecz_h63 interchange base")
+             # intermediate steps of the PoCL fix, one mechanism at a time: explicit work-group size with the loop
+             # swap (acpp_pocl: no bounds check, so the swap happens, F-S2-02), and no loop swap with PoCL's own
+             # single work-group (one thread, ~1.7 s per iteration)
+             "acpp_pocl interchange explicit_wg" "opencl_pocl interchange explicit_wg"
+             "dpcpp_pocl interchange explicit_wg"
+             "opencl_pocl_noswap interchange base" "dpcpp_pocl_noswap interchange base")
     GEMM_ARGS=(--warmup 20 --reps 40) ;;
   s2slow)
     CONFIGS=("opencl_pocl interchange base" "dpcpp_pocl interchange base")
