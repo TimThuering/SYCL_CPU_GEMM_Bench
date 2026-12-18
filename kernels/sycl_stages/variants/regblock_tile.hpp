@@ -15,6 +15,8 @@
 // (W = 8: one vec<double, 8> per tile row; W = 4: two vec<double, 4> per row), the column work-groups of run_cols();
 // border tiles: scalar code. Counterpart of the OpenCL kernel with RB_VECN (named vector variables instead of an array).
 // cols_marray4n_j: run_cols_vecn<4, true>(): cols_vec4n_j with sycl::marray<double, 4> instead of sycl::vec<double, 4>.
+// vec4n_j / vec4n_ext_j: run_vecn<4>() / run_vec4n_ext(): the tiles of cols_vec4n_j / cols_vec4n_ext_j with the launch of
+// run(), range<2> without a work-group size (each implementation's own distribution of the tiles).
 
 #include <sycl/sycl.hpp>
 
@@ -158,6 +160,36 @@ namespace kernels::regblock_tile {
         const std::size_t wg_i = gemm::largest_divisor_at_most(blocks_m, dev_max);  // whole column if allowed
         q.parallel_for(sycl::nd_range<2>{{blocks_m, blocks_n}, {wg_i, 1}}, [=](sycl::nd_item<2> it) {
             tile_vecn<W, MARRAY>(it.get_global_id(0), it.get_global_id(1), a, b, c, m, n, k, lda, ldb, ldc);
+        });
+    }
+
+    template <int W>
+    inline void run_vecn(sycl::queue &q, const GemmArgs &g) {
+        const double *a = g.a;
+        const double *b = g.b;
+        double *c = g.c;
+        const std::size_t m = g.m, n = g.n, k = g.k;
+        const std::size_t lda = g.lda, ldb = g.ldb, ldc = g.ldc;
+
+        const std::size_t blocks_m = (m + 3) / 4;
+        const std::size_t blocks_n = (n + 7) / 8;
+        q.parallel_for(sycl::range<2>{blocks_m, blocks_n}, [=](sycl::id<2> idx) {
+            tile_vecn<W>(idx[0], idx[1], a, b, c, m, n, k, lda, ldb, ldc);
+        });
+    }
+
+    // vec4n_ext_j (AdaptiveCpp only): run_vecn<4> with the compiler's vector extension instead of sycl::vec
+    inline void run_vec4n_ext(sycl::queue &q, const GemmArgs &g) {
+        const double *a = g.a;
+        const double *b = g.b;
+        double *c = g.c;
+        const std::size_t m = g.m, n = g.n, k = g.k;
+        const std::size_t lda = g.lda, ldb = g.ldb, ldc = g.ldc;
+
+        const std::size_t blocks_m = (m + 3) / 4;
+        const std::size_t blocks_n = (n + 7) / 8;
+        q.parallel_for(sycl::range<2>{blocks_m, blocks_n}, [=](sycl::id<2> idx) {
+            gemm::regblock_tile_vec4n_ext(idx[0], idx[1], a, b, c, m, n, k, lda, ldb, ldc);
         });
     }
 

@@ -13,8 +13,9 @@
 #   (likewise PART=s2, s2slow, s3; CHECK=1 for the check run, --time=00:30:00 is enough then)
 #
 # Runtime estimate (llvm22 check): S1 20 x ~5-12 s, S2 13 x ~5-15 s + 2 x ~2 min (one work-group, ~1.7 s per
-# iteration), S2 slow 2 x ~2 min, S3 34 x ~5-25 s per process (incl. JIT and the host verification), i.e. ~15 min for
-# the check, ~1.5 h for all parts with REPS=5 (S2 ~30 min).
+# iteration), S2 slow 2 x ~2 min, S3 37 x ~5-25 s per process (incl. JIT and the host verification), i.e. ~15 min for
+# the check, ~1.5 h for all parts with REPS=5 (S2 ~30 min, S3 ~25-40 min). S3 needs a build with the vec4n_j /
+# vec4n_ext_j variants.
 PART=${PART:-}
 case $PART in
   s1)
@@ -48,21 +49,20 @@ case $PART in
     CONFIGS=("opencl_pocl interchange base" "dpcpp_pocl interchange base")
     GEMM_ARGS=(--warmup 1 --reps 3) ;;
   s3)
-    # per flow: base, intermediate steps, final tile (S3_overview.md section 21)
-    CONFIGS=("omp_twin regblock base" "omp_twin regblock cols_novk_unroll_t4x8" "omp_twin regblock fc_cols_novk_unroll_t4x8"
-             "omp_twin regblock cols_vec4n_ext_j")
-    for f in acpp_omp_accel acpp_omp_libonly acpp_generic; do
-      CONFIGS+=("$f regblock base" "$f regblock cols_novk_unroll_t4x8" "$f regblock cols_vec4n_j" "$f regblock cols_vec4n_ext_j")
+    # per flow: base -> width-4 vector tile in the language's standard type (vec4n_j) -> column work-groups (cols_)
+    # -> flow-specific fix (vector extension for AdaptiveCpp and the twin, -ffp-contract=fast for DPC++); every tile
+    # with and without the column work-groups. dpcpp_native (Vecz) has no vector tile (device ISA without V): base only.
+    CONFIGS=("omp_twin regblock base" "omp_twin regblock vec4n_ext_j" "omp_twin regblock cols_vec4n_ext_j")
+    for f in acpp_omp_accel acpp_omp_libonly acpp_generic acpp_pocl; do
+      CONFIGS+=("$f regblock base" "$f regblock vec4n_j" "$f regblock cols_vec4n_j"
+                "$f regblock vec4n_ext_j" "$f regblock cols_vec4n_ext_j")
     done
-    CONFIGS+=("acpp_pocl regblock base" "acpp_pocl regblock cols_novk_unroll_t4x8" "acpp_pocl regblock nobr_cols_novk_unroll_t4x8"
-              "acpp_pocl regblock cols_vec4n_ext_j"
-              "opencl_pocl regblock base" "opencl_pocl regblock cols_novk_unroll_t4x8" "opencl_pocl regblock cols_vec4n_j"
-              "dpcpp_pocl regblock base" "dpcpp_pocl regblock nobr_cols_novk_unroll_t4x8" "dpcpp_pocl regblock cols_vec4n_j"
-              "dpcpp_pocl_fma regblock cols_vec4n_j"
-              "dpcpp_native regblock base" "dpcpp_native regblock fc_cols_novk_unroll_t4x8"
-              "dpcpp_native_h63 regblock fc_cols_novk_unroll_t4x8"
-              "dpcpp_native_novecz regblock base" "dpcpp_native_novecz regblock cols_vec4n_j"
-              "dpcpp_native_novecz_fma regblock cols_vec4n_j" "dpcpp_native_novecz_fma_h63 regblock cols_vec4n_j")
+    CONFIGS+=("opencl_pocl regblock base" "opencl_pocl regblock vec4n_j" "opencl_pocl regblock cols_vec4n_j")
+    for f in dpcpp_pocl dpcpp_native_novecz; do
+      CONFIGS+=("$f regblock base" "$f regblock vec4n_j" "$f regblock cols_vec4n_j"
+                "${f}_fma regblock vec4n_j" "${f}_fma regblock cols_vec4n_j")
+    done
+    CONFIGS+=("dpcpp_native regblock base")
     GEMM_ARGS=(--warmup 50 --reps 50) ;;
   *) echo "final.sh: PART must be s1, s2, s2slow or s3 (got '$PART')" >&2; exit 1 ;;
 esac

@@ -114,6 +114,10 @@ const ClStage stage_table[] = {
      "opencl_pocl (vector width 4 instead of 8)",
      k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
      k::regblock_tile::run_cols<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_VECN=4"},
+    {"regblock", "vec4n_j", "cols_vec4n_j with the launch of the base kernel (no local size)",
+     "all flows (vector tile with each implementation's own distribution of the tiles)",
+     k::regblock_tile::workspace_bytes, cl_source::regblock_tile,
+     k::regblock_tile::run<4, 8>, "-DRB_MR=4 -DRB_NR=8 -DRB_VEC=0 -DRB_VECN=4"},
 #endif
 };
 

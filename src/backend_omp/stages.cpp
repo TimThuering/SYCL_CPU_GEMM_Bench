@@ -77,6 +77,9 @@ const OmpStage stage_table[] = {
     {"regblock", "cols_vec4n_ext_j", "4 x 8 tile, 8 named accumulators as vectors of 4 doubles in the compiler's vector extension (vector_size; workaround, not standard)",
      "omp_twin (no vector type in standard C++ / OpenMP; #pragma omp simd does not keep the tile in registers)",
      kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_cols_vec4n_ext},
+    {"regblock", "vec4n_ext_j", "cols_vec4n_ext_j with the loop structure of the base kernel (collapse(2) over the tiles; workaround, not standard)",
+     "omp_twin (vector tile with the base kernel's distribution of the tiles)",
+     kernels::omp::regblock_tile::workspace_bytes, kernels::omp::regblock_tile::run_vec4n_ext},
 #endif
 };
 

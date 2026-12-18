@@ -8,6 +8,7 @@
 // columns (counterpart of the SYCL work-groups of one tile column). novk_*: k loop not vectorized (NOVK).
 // fc_*: fast floating-point contraction in the tile (FC, as AdaptiveCpp's default -ffp-contract=fast). nobr_*: tile
 // without the b_r array (NOBR).
+// vec4n_ext_j: run_vec4n_ext(): the tile of cols_vec4n_ext_j with the loop structure of run() (collapse(2) over the tiles).
 
 #include <cstddef>
 
@@ -69,6 +70,23 @@ namespace kernels::omp::regblock_tile {
         for (std::size_t j = 0; j < blocks_n; ++j) {
             for (std::size_t i = 0; i < blocks_m; ++i) {
                 gemm::regblock_tile<MR, NR, VEC, UNROLL, NOVK, FC, NOBR>(i, j, a, b, c, m, n, k, lda, ldb, ldc);
+            }
+        }
+    }
+
+    // vec4n_ext_j: tile loop as run() with the 4 x 8 tile in the compiler's vector extension (workaround)
+    inline void run_vec4n_ext(const GemmArgs &g) {
+        const double *a = g.a;
+        const double *b = g.b;
+        double *c = g.c;
+        const std::size_t m = g.m, n = g.n, k = g.k;
+        const std::size_t lda = g.lda, ldb = g.ldb, ldc = g.ldc;
+        const std::size_t blocks_m = (m + 3) / 4;
+        const std::size_t blocks_n = (n + 7) / 8;
+#pragma omp parallel for collapse(2) schedule(static)
+        for (std::size_t i = 0; i < blocks_m; ++i) {
+            for (std::size_t j = 0; j < blocks_n; ++j) {
+                gemm::regblock_tile_vec4n_ext(i, j, a, b, c, m, n, k, lda, ldb, ldc);
             }
         }
     }
