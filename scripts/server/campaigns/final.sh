@@ -4,8 +4,9 @@
 # for the Native CPU start phase, F-S3-32; S1 40 timed iterations: Native CPU alternates between two levels, F-S1-09).
 # Results are sorted into data/final/ (tag "final").
 # Options (environment):
-#   PART    s1 | s2 | s2slow | s3   (s2slow: the two PoCL interchange base runs at ~15 s per iteration, F-S2-01,
-#           with few iterations; s2 has all other S2 configurations)
+#   PART    s1 | s2 | s2slow | s3 | s3native   (s2slow: the two PoCL interchange base runs at ~15 s per iteration,
+#           F-S2-01, with few iterations; s2 has all other S2 configurations; s3native: scalar S3 tiles of the Vecz
+#           flow, which cannot build the vector tile, and the twin reference)
 #   CHECK=1 check run before the final campaign: same configurations and iterations, 1 process, tag "check"
 #           (data/dev/check/); compared with the LLVM-21 data by analysis/llvm22_check.py
 # All parts on one node (--nodelist), the same node as the check runs:
@@ -64,7 +65,13 @@ case $PART in
     done
     CONFIGS+=("dpcpp_native regblock base")
     GEMM_ARGS=(--warmup 50 --reps 50) ;;
-  *) echo "final.sh: PART must be s1, s2, s2slow or s3 (got '$PART')" >&2; exit 1 ;;
+  s3native)
+    # dpcpp_native (Vecz, device ISA without V: no vector tile): the scalar tile with the final traversal (column
+    # work-groups), the same configuration in the twin as reference, and the Vecz flow's best scalar tile
+    CONFIGS=("dpcpp_native regblock cols_t4x8" "omp_twin regblock cols_t4x8"
+             "dpcpp_native regblock fc_cols_novk_unroll_t4x8")
+    GEMM_ARGS=(--warmup 50 --reps 50) ;;
+  *) echo "final.sh: PART must be s1, s2, s2slow, s3 or s3native (got '$PART')" >&2; exit 1 ;;
 esac
 STACK=llvm22
 SIZES=("1000 1000 1000")
