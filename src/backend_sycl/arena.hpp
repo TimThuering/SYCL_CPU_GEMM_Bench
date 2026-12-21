@@ -19,7 +19,7 @@ class Arena {
   Arena(const Arena&) = delete;
   Arena& operator=(const Arena&) = delete;
 
-  // Parallel init kernels (first touch by the worker threads):
+  // Parallel init kernels with explicit work-groups (first touch by the worker threads):
   //   A, B: gen_value(seed, ...), row padding = NaN;  C, workspace: NaN sentinel.
   // Waits for completion, then runs the init sample check (throws on mismatch).
   void initialize(std::uint64_t seed);

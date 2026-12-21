@@ -34,7 +34,8 @@ gemm_bench -s <stage> [--variant V] [--size N | -m M -n N -k K] [--ld-pad P] [--
 gemm_bench --help | --version | --list-stages | --list-devices
 ```
 
-Sequence: allocation (one page-aligned arena), parallel initialization, 1 cold + W warmup + R timed
+Sequence: allocation (one page-aligned arena), parallel initialization (OpenMP loop, OpenCL kernel, SYCL kernels with
+explicit work-groups of up to 1024 consecutive elements), 1 cold + W warmup + R timed
 iterations (`std::chrono::steady_clock`, submit + wait), verification against a host reference,
 JSON to `-o` or stdout. Exit codes: 0 OK, 1 VERIFY_FAIL, 2 usage error, 3 ERROR, 4 UNSUPPORTED.
 Fields: `docs/json_schema.md`. Kernel variants (`--variant`, default `base` = the apples-to-apples kernels): `docs/variants.md`. Building single flows by hand and the tests: `docs/building.md`.
