@@ -37,7 +37,8 @@ void run(bench::ResultRecord& rec) {
 
   rec.device = bench::query_device();
 
-  bench::Arena arena(cfg.problem, stage->workspace_bytes(cfg.problem), cfg.require_alignment);
+  bench::Arena arena(cfg.problem, stage->workspace_bytes(cfg.problem), cfg.require_alignment,
+                     cfg.arena_offset);
   rec.arena = arena.info();
   arena.initialize(cfg.seed);
   const GemmArgs args = bench::make_gemm_args(arena.matrices(), cfg.problem);

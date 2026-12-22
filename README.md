@@ -31,10 +31,12 @@ docs/                      building.md, json_schema.md, variants.md
 ```
 gemm_bench -s <stage> [--variant V] [--size N | -m M -n N -k K] [--ld-pad P] [--seed S]
            [--warmup W] [--reps R] [--no-verify] [-o result.json] [--label TEXT] [-q]
+           [--require-alignment] [--arena-offset BYTES]
 gemm_bench --help | --version | --list-stages | --list-devices
 ```
 
-Sequence: allocation (one page-aligned arena), parallel initialization (OpenMP loop, OpenCL kernel, SYCL kernels with
+Sequence: allocation (one arena, page-aligned where the implementation honors it, e.g. not PoCL: 128 bytes;
+`--arena-offset BYTES` places the arena at that address mod 4096 in every implementation), parallel initialization (OpenMP loop, OpenCL kernel, SYCL kernels with
 explicit work-groups of up to 1024 consecutive elements; plain range in AdaptiveCpp library-only mode, which runs
 nd_range kernels on fibers), 1 cold + W warmup + R timed
 iterations (`std::chrono::steady_clock`, submit + wait), verification against a host reference,

@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "bench/config.hpp"
 #include "bench/layout.hpp"
@@ -11,8 +12,10 @@ namespace bench {
 
 class Arena {
  public:
-  // require_alignment: abort if the base is not arena_page-aligned (otherwise only recorded)
-  Arena(const Problem& p, std::size_t workspace_bytes, bool require_alignment = false);
+  // require_alignment: abort if the base is not arena_page-aligned (otherwise only recorded);
+  // arena_offset: placement of the base past a page boundary (bench/layout.hpp)
+  Arena(const Problem& p, std::size_t workspace_bytes, bool require_alignment = false,
+        std::optional<std::size_t> arena_offset = std::nullopt);
   ~Arena();
   Arena(const Arena&) = delete;
   Arena& operator=(const Arena&) = delete;
@@ -30,7 +33,7 @@ class Arena {
 
  private:
   Problem p_;
-  void* base_ = nullptr;
+  void* base_ = nullptr;  // the allocation (freed by the destructor); the arena may start later in it
   Matrices m_;
   ArenaInfo info_;
 };

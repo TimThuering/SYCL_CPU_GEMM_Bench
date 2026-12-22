@@ -85,6 +85,35 @@ TEST(Layout, AlignmentRequired) {
   EXPECT_THROW(bench::record_alignment(info, buf + 128, true), std::runtime_error);
 }
 
+TEST(Layout, PlacementOffset) {
+  const bench::Problem p{100, 100, 100, 100, 100, 100};
+  const auto l = bench::compute_layout(p, 0);
+  // without an offset: the allocation as it is
+  EXPECT_EQ(bench::alloc_bytes(l, std::nullopt), l.total_bytes);
+  EXPECT_EQ(bench::placement_shift(0x10080, std::nullopt), 0u);
+  // with an offset: one extra page, base = first address with that page offset, also from a 128-byte aligned
+  // start (PoCL)
+  EXPECT_EQ(bench::alloc_bytes(l, 0), l.total_bytes + bench::arena_page);
+  EXPECT_EQ(bench::placement_shift(0x10000, 0), 0u);
+  EXPECT_EQ(bench::placement_shift(0x10000, 128), 128u);
+  EXPECT_EQ(bench::placement_shift(0x10080, 0), 4096u - 128u);
+  EXPECT_EQ(bench::placement_shift(0x10080, 128), 0u);
+  EXPECT_EQ(bench::placement_shift(0x10fc0, 128), 192u);
+  // the shifted arena always fits into the larger allocation
+  for (std::uintptr_t start : {0x10000u, 0x10040u, 0x10080u, 0x10fc0u})
+    for (std::size_t off : {0u, 128u, 4032u})
+      EXPECT_LE(bench::placement_shift(start, off) + l.total_bytes, bench::alloc_bytes(l, off));
+
+  // honored = base mod page equals the requested offset
+  alignas(4096) static unsigned char buf[8192];
+  bench::ArenaInfo info;
+  info.requested_offset = 128;
+  EXPECT_NO_THROW(bench::record_alignment(info, buf + 128, true));
+  EXPECT_EQ(info.base_mod_page, 128u);
+  EXPECT_TRUE(info.alignment_honored);
+  EXPECT_THROW(bench::record_alignment(info, buf, true), std::runtime_error);
+}
+
 // Host-side copy of the arena initialization (A, B values with NaN padding, C NaN)
 struct HostMatrices {
   std::vector<double> a, b, c;

@@ -1,6 +1,7 @@
 #include "bench/layout.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <ostream>
 #include <stdexcept>
 
@@ -37,21 +38,33 @@ std::size_t page_offset(const void* ptr) {
   return static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(ptr) % arena_page);
 }
 
+std::size_t alloc_bytes(const ArenaLayout& layout, std::optional<std::size_t> offset) {
+  return layout.total_bytes + (offset ? arena_page : 0);
+}
+
+std::size_t placement_shift(std::uintptr_t alloc_start, std::optional<std::size_t> offset) {
+  if (!offset) return 0;
+  // first address at or after alloc_start whose page offset is *offset (less than one page away)
+  return (*offset + arena_page - alloc_start % arena_page) % arena_page;
+}
+
 void record_alignment(ArenaInfo& info, const void* base, bool require) {
   info.requested_alignment = arena_page;
+  const std::size_t expected = info.requested_offset.value_or(0);
   info.base_mod_page = page_offset(base);
-  info.alignment_honored = (info.base_mod_page == 0);
+  info.alignment_honored = (info.base_mod_page == expected);
   if (require && !info.alignment_honored)
-    throw std::runtime_error(info.alloc_kind + " returned an address that is not " +
-                             std::to_string(arena_page) + "-byte aligned (address mod " +
+    throw std::runtime_error(info.alloc_kind + " gave an arena base at address mod " +
                              std::to_string(arena_page) + " = " + std::to_string(info.base_mod_page) +
-                             ") and --require-alignment is set");
+                             " instead of " + std::to_string(expected) + " and --require-alignment is set");
 }
 
 void print_arena_info(std::ostream& os, const ArenaInfo& info) {
   const auto& l = info.layout;
   os << "arena:         " << info.alloc_kind << ", " << l.total_bytes << " bytes, "
-     << info.requested_alignment << "-byte alignment requested, base mod " << arena_page << " = "
+     << info.requested_alignment << "-byte alignment requested";
+  if (info.requested_offset) os << " + offset " << *info.requested_offset;
+  os << ", base mod " << arena_page << " = "
      << info.base_mod_page << (info.alignment_honored ? " (honored)" : " (NOT honored)") << "\n"
      << "  A  offset " << l.a_offset << ", " << l.a_bytes << " bytes\n"
      << "  B  offset " << l.b_offset << ", " << l.b_bytes << " bytes\n"

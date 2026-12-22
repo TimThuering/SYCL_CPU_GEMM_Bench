@@ -1,5 +1,6 @@
 #include "arena.hpp"
 
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -58,7 +59,8 @@ void fill_nan(const ClRuntime& rt, const ClProgram& program, const ClMem& buf, s
 
 } // namespace
 
-Arena::Arena(const ClRuntime& rt, const Problem& p, std::size_t workspace_bytes, bool require_alignment)
+Arena::Arena(const ClRuntime& rt, const Problem& p, std::size_t workspace_bytes, bool require_alignment,
+             std::optional<std::size_t> arena_offset)
     : rt_(rt), p_(p) {
   if (workspace_bytes % sizeof(double) != 0)
     throw std::invalid_argument("workspace size must be a multiple of sizeof(double)");
@@ -67,6 +69,7 @@ Arena::Arena(const ClRuntime& rt, const Problem& p, std::size_t workspace_bytes,
   const ArenaLayout layout = compute_layout(p, workspace_bytes);
   info_.alloc_kind = "clCreateBuffer";
   info_.layout = layout;
+  info_.requested_offset = arena_offset;
 
   // Sub-buffer offsets must be multiples of CL_DEVICE_MEM_BASE_ADDR_ALIGN (in bits)
   cl_uint align_bits = 0;
@@ -79,22 +82,30 @@ Arena::Arena(const ClRuntime& rt, const Problem& p, std::size_t workspace_bytes,
                              std::to_string(arena_page) + " bytes)");
 
   // Single buffer for all regions, allocated by the implementation
+  const std::size_t bytes = alloc_bytes(layout, arena_offset);
   cl_int err = CL_SUCCESS;
-  base_ = ClMem(clCreateBuffer(rt_.context.get(), CL_MEM_READ_WRITE, layout.total_bytes, nullptr, &err));
-  cl_check(err, ("clCreateBuffer of " + std::to_string(layout.total_bytes) + " bytes").c_str());
+  base_ = ClMem(clCreateBuffer(rt_.context.get(), CL_MEM_READ_WRITE, bytes, nullptr, &err));
+  cl_check(err, ("clCreateBuffer of " + std::to_string(bytes) + " bytes").c_str());
 
   // Init kernels, compiled once here (outside the timed iterations)
   init_program_ = build_program(rt_, cl_source::init, "");
 
+  // Arena base: the buffer start as the kernels see it, or the requested offset past a page boundary in the
+  // buffer (the regions are sub-buffers shifted by the same amount, so their offsets must stay aligned)
+  const std::uintptr_t buffer_address = kernel_address(rt_, init_program_, base_);
+  const std::size_t shift = placement_shift(buffer_address, arena_offset);
+  if ((shift * 8) % align_bits != 0)
+    throw std::runtime_error("arena offset " + std::to_string(shift) + " bytes into the buffer is not a multiple of "
+                             "CL_DEVICE_MEM_BASE_ADDR_ALIGN = " + std::to_string(align_bits) + " bits");
+
   // Record the base address the kernels see; abort only if required
-  record_alignment(info_, reinterpret_cast<const void*>(kernel_address(rt_, init_program_, base_)),
-                   require_alignment);
+  record_alignment(info_, reinterpret_cast<const void*>(buffer_address + shift), require_alignment);
   info_.requested_alignment = 0;  // no alignment can be requested from clCreateBuffer
 
-  m_.a = make_sub_buffer(base_, layout.a_offset, layout.a_bytes);
-  m_.b = make_sub_buffer(base_, layout.b_offset, layout.b_bytes);
-  m_.c = make_sub_buffer(base_, layout.c_offset, layout.c_bytes);
-  if (workspace_bytes > 0) m_.workspace = make_sub_buffer(base_, layout.ws_offset, workspace_bytes);
+  m_.a = make_sub_buffer(base_, shift + layout.a_offset, layout.a_bytes);
+  m_.b = make_sub_buffer(base_, shift + layout.b_offset, layout.b_bytes);
+  m_.c = make_sub_buffer(base_, shift + layout.c_offset, layout.c_bytes);
+  if (workspace_bytes > 0) m_.workspace = make_sub_buffer(base_, shift + layout.ws_offset, workspace_bytes);
   m_.workspace_bytes = workspace_bytes;
 }
 

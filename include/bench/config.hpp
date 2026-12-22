@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iosfwd>
+#include <optional>
 #include <string>
 
 namespace bench {
@@ -27,6 +28,9 @@ struct Config {
   std::size_t ld_pad = 0;      // extra elements per row (applied to lda, ldb, ldc)
   std::uint64_t seed = 123;    // data generation seed
   bool require_alignment = false;  // abort if the arena is not page-aligned (default: only record it)
+  // Arena placement: base address mod page of the arena (one extra page is allocated, bench/layout.hpp);
+  // empty = the arena starts where the allocation returns it
+  std::optional<std::size_t> arena_offset;
 
   // Run
   std::size_t warmup = 2;      // untimed iterations after the cold one

@@ -67,7 +67,20 @@ TEST(Result, ArenaAlignmentFields) {
   EXPECT_EQ(j["arena"]["requested_alignment"], 4096);
   EXPECT_EQ(j["arena"]["base_mod_page"], 1664);
   EXPECT_EQ(j["arena"]["alignment_honored"], false);
+  EXPECT_TRUE(j["arena"]["requested_offset"].is_null());
   EXPECT_EQ(j["config"]["require_alignment"], false);
+  EXPECT_TRUE(j["config"]["arena_offset"].is_null());
+
+  // with --arena-offset
+  r.config.arena_offset = 128;
+  a.requested_offset = 128;
+  a.base_mod_page = 128;
+  a.alignment_honored = true;
+  r.arena = a;
+  const json k = json::parse(bench::to_json(r));
+  EXPECT_EQ(k["config"]["arena_offset"], 128);
+  EXPECT_EQ(k["arena"]["requested_offset"], 128);
+  EXPECT_EQ(k["arena"]["alignment_honored"], true);
 }
 
 TEST(Result, VerifyFailAndNonFinite) {

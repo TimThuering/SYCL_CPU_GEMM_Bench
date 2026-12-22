@@ -7,6 +7,7 @@
 #include <string>
 
 #include "bench/build_info.hpp"
+#include "bench/layout.hpp"
 #include "bench/stages.hpp"
 
 namespace bench {
@@ -56,6 +57,9 @@ void validate(Config& cfg) {
 
   if (p.m > max_dim || p.n > max_dim || p.k > max_dim || cfg.ld_pad > max_dim)
     throw UsageError("matrix dimensions and --ld-pad must be <= " + std::to_string(max_dim));
+  if (cfg.arena_offset && (*cfg.arena_offset % arena_offset_step != 0 || *cfg.arena_offset >= arena_page))
+    throw UsageError("--arena-offset must be a multiple of " + std::to_string(arena_offset_step) + " below " +
+                     std::to_string(arena_page));
 
   p.lda = p.k + cfg.ld_pad;
   p.ldb = p.n + cfg.ld_pad;
@@ -88,7 +92,10 @@ CliResult parse_cli(int argc, char** argv) {
     ("ld-pad", "Extra elements per row (lda = K + pad, ldb = ldc = N + pad)",
         cxxopts::value<std::size_t>()->default_value(std::to_string(def.ld_pad)))
     ("seed", "Data generation seed", cxxopts::value<std::uint64_t>()->default_value(std::to_string(def.seed)))
-    ("require-alignment", "Abort if the matrices are not page-aligned (default: record it and continue)");
+    ("require-alignment", "Abort if the matrices are not page-aligned (default: record it and continue)")
+    ("arena-offset", "Start the arena BYTES past a page boundary (multiple of 64, < 4096; one extra page is "
+                     "allocated). Default: where the allocation returns it",
+        cxxopts::value<std::size_t>(), "BYTES");
 
   options.add_options("Run")
     ("warmup", "Untimed iterations after the cold one",
@@ -143,6 +150,7 @@ CliResult parse_cli(int argc, char** argv) {
     cfg.ld_pad = r["ld-pad"].as<std::size_t>();
     cfg.seed = r["seed"].as<std::uint64_t>();
     cfg.require_alignment = r.count("require-alignment") > 0;
+    if (r.count("arena-offset")) cfg.arena_offset = r["arena-offset"].as<std::size_t>();
 
     cfg.warmup = r["warmup"].as<std::size_t>();
     cfg.reps = r["reps"].as<std::size_t>();

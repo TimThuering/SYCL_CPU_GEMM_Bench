@@ -1,6 +1,7 @@
 #include "arena.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -76,7 +77,8 @@ void fill_nan(sycl::queue& q, double* ptr, std::size_t count) {
 
 } // namespace
 
-Arena::Arena(sycl::queue& q, const Problem& p, std::size_t workspace_bytes, bool require_alignment)
+Arena::Arena(sycl::queue& q, const Problem& p, std::size_t workspace_bytes, bool require_alignment,
+             std::optional<std::size_t> arena_offset)
     : q_(q), p_(p) {
   if (workspace_bytes % sizeof(double) != 0)
     throw std::invalid_argument("workspace size must be a multiple of sizeof(double)");
@@ -85,23 +87,27 @@ Arena::Arena(sycl::queue& q, const Problem& p, std::size_t workspace_bytes, bool
   const ArenaLayout layout = compute_layout(p, workspace_bytes);
   info_.alloc_kind = "sycl::aligned_alloc_device";
   info_.layout = layout;
+  info_.requested_offset = arena_offset;
 
   // Single page-aligned device allocation for all regions
-  base_ = sycl::aligned_alloc_device(arena_page, layout.total_bytes, q_);
+  const std::size_t bytes = alloc_bytes(layout, arena_offset);
+  base_ = sycl::aligned_alloc_device(arena_page, bytes, q_);
   if (base_ == nullptr)
-    throw std::runtime_error(info_.alloc_kind + " failed for " + std::to_string(layout.total_bytes) +
-                             " bytes");
+    throw std::runtime_error(info_.alloc_kind + " failed for " + std::to_string(bytes) + " bytes");
+  // Arena base: the allocation, or the requested offset past a page boundary in it (device pointer arithmetic
+  // only, no host access)
+  auto* base = static_cast<unsigned char*>(base_) +
+               placement_shift(reinterpret_cast<std::uintptr_t>(base_), arena_offset);
   // Do not rely on the implementation honoring the alignment argument: record what we got
   // (e.g. PoCL returns only 128-byte aligned memory); abort only if required
   try {
-    record_alignment(info_, base_, require_alignment);
+    record_alignment(info_, base, require_alignment);
   } catch (...) {
     sycl::free(base_, q_);  // the destructor does not run if the constructor throws
     throw;
   }
 
   // Region pointers: byte offsets on an unsigned char base, then typed as double
-  auto* base = static_cast<unsigned char*>(base_);
   m_.a = reinterpret_cast<double*>(base + layout.a_offset);
   m_.b = reinterpret_cast<double*>(base + layout.b_offset);
   m_.c = reinterpret_cast<double*>(base + layout.c_offset);

@@ -5,10 +5,12 @@
 //
 // clCreateBuffer has no alignment argument, so the alignment of the base cannot be requested; the
 // base address as seen by the kernels is recorded (base_mod_page, alignment_honored = page-aligned).
-// With --require-alignment, a base that is not page-aligned aborts the run.
+// With --require-alignment, a base that is not page-aligned aborts the run. With --arena-offset, the
+// regions start at that offset past a page boundary inside the buffer (one extra page is allocated).
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "bench/config.hpp"
 #include "bench/layout.hpp"
@@ -25,7 +27,8 @@ struct ClMatrices {
 
 class Arena {
  public:
-  Arena(const ClRuntime& rt, const Problem& p, std::size_t workspace_bytes, bool require_alignment = false);
+  Arena(const ClRuntime& rt, const Problem& p, std::size_t workspace_bytes, bool require_alignment = false,
+        std::optional<std::size_t> arena_offset = std::nullopt);
   Arena(const Arena&) = delete;
   Arena& operator=(const Arena&) = delete;
 

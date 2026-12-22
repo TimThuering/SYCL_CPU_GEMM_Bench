@@ -1,5 +1,6 @@
 #include "arena.hpp"
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -36,7 +37,9 @@ void fill_nan(double* ptr, std::size_t count) {
 
 } // namespace
 
-Arena::Arena(const Problem& p, std::size_t workspace_bytes, bool require_alignment) : p_(p) {
+Arena::Arena(const Problem& p, std::size_t workspace_bytes, bool require_alignment,
+             std::optional<std::size_t> arena_offset)
+    : p_(p) {
   if (workspace_bytes % sizeof(double) != 0)
     throw std::invalid_argument("workspace size must be a multiple of sizeof(double)");
 
@@ -44,22 +47,25 @@ Arena::Arena(const Problem& p, std::size_t workspace_bytes, bool require_alignme
   const ArenaLayout layout = compute_layout(p, workspace_bytes);
   info_.alloc_kind = "std::aligned_alloc";
   info_.layout = layout;
+  info_.requested_offset = arena_offset;
 
-  // Single page-aligned host allocation (total_bytes is a multiple of arena_page, as required)
-  base_ = std::aligned_alloc(arena_page, layout.total_bytes);
+  // Single page-aligned host allocation (a multiple of arena_page, as required)
+  const std::size_t bytes = alloc_bytes(layout, arena_offset);
+  base_ = std::aligned_alloc(arena_page, bytes);
   if (base_ == nullptr)
-    throw std::runtime_error(info_.alloc_kind + " failed for " + std::to_string(layout.total_bytes) +
-                             " bytes");
+    throw std::runtime_error(info_.alloc_kind + " failed for " + std::to_string(bytes) + " bytes");
+  // Arena base: the allocation, or the requested offset past a page boundary in it
+  auto* base = static_cast<unsigned char*>(base_) +
+               placement_shift(reinterpret_cast<std::uintptr_t>(base_), arena_offset);
   // record the alignment we got; abort only if required
   try {
-    record_alignment(info_, base_, require_alignment);
+    record_alignment(info_, base, require_alignment);
   } catch (...) {
     std::free(base_);  // the destructor does not run if the constructor throws
     throw;
   }
 
   // Region pointers: byte offsets on an unsigned char base, then typed as double
-  auto* base = static_cast<unsigned char*>(base_);
   m_.a = reinterpret_cast<double*>(base + layout.a_offset);
   m_.b = reinterpret_cast<double*>(base + layout.b_offset);
   m_.c = reinterpret_cast<double*>(base + layout.c_offset);

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,7 @@ TEST(Cli, Defaults) {
   EXPECT_EQ(c.reps, 10u);
   EXPECT_TRUE(c.verify);
   EXPECT_FALSE(c.require_alignment);
+  EXPECT_FALSE(c.arena_offset.has_value());
   EXPECT_TRUE(c.output.empty());
   EXPECT_FALSE(c.quiet);
 }
@@ -81,6 +83,14 @@ TEST(Cli, InvalidInput) {
   EXPECT_THROW(parse({"-s", "naive", "--variant", ""}), bench::UsageError);     // empty variant
   EXPECT_THROW(parse({"-s", "naive", "--variant", "Simd-J"}), bench::UsageError);  // invalid characters
   EXPECT_THROW(parse({"-s", "naive", "--variant", std::string(33, 'a')}), bench::UsageError);  // too long
+  EXPECT_THROW(parse({"-s", "naive", "--arena-offset", "100"}), bench::UsageError);   // not a multiple of 64
+  EXPECT_THROW(parse({"-s", "naive", "--arena-offset", "4096"}), bench::UsageError);  // not below a page
+}
+
+TEST(Cli, ArenaOffset) {
+  EXPECT_EQ(parse({"-s", "naive", "--arena-offset", "0"}).config.arena_offset, std::optional<std::size_t>{0});
+  EXPECT_EQ(parse({"-s", "naive", "--arena-offset", "128"}).config.arena_offset, std::optional<std::size_t>{128});
+  EXPECT_EQ(parse({"-s", "naive", "--arena-offset", "4032"}).config.arena_offset, std::optional<std::size_t>{4032});
 }
 
 } // namespace

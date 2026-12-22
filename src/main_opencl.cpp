@@ -45,7 +45,8 @@ void run(bench::ResultRecord& rec) {
   const bench::ClRuntime rt = bench::make_runtime();
   rec.device = bench::query_device(rt.device);
 
-  bench::Arena arena(rt, cfg.problem, stage->workspace_bytes(cfg.problem), cfg.require_alignment);
+  bench::Arena arena(rt, cfg.problem, stage->workspace_bytes(cfg.problem), cfg.require_alignment,
+                     cfg.arena_offset);
   rec.arena = arena.info();
   arena.initialize(cfg.seed);
   const bench::ClGemmArgs args = bench::make_cl_gemm_args(arena.matrices(), cfg.problem);
