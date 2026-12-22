@@ -48,10 +48,11 @@ gtest_discover_tests(bench_stage_tests DISCOVERY_MODE PRE_TEST)
 add_test(NAME cli_ref
          COMMAND gemm_bench -s ref -m 33 -n 17 -k 21 --ld-pad 3 --reps 2 -q
                  -o ${CMAKE_CURRENT_BINARY_DIR}/cli_ref.json)
-# the same with the arena placed 128 bytes past a page boundary (--arena-offset; aborts if not honored)
-add_test(NAME cli_ref_arena_offset
-         COMMAND gemm_bench -s ref -m 33 -n 17 -k 21 --ld-pad 3 --reps 2 -q --arena-offset 128 --require-alignment
-                 -o ${CMAKE_CURRENT_BINARY_DIR}/cli_ref_arena_offset.json)
+# a run with the arena placed 128 bytes past a page boundary (--arena-offset; aborts if not honored); stage naive,
+# which verifies in every flow
+add_test(NAME cli_naive_arena_offset
+         COMMAND gemm_bench -s naive -m 33 -n 17 -k 21 --ld-pad 3 --reps 2 -q --arena-offset 128 --require-alignment
+                 -o ${CMAKE_CURRENT_BINARY_DIR}/cli_naive_arena_offset.json)
 add_test(NAME cli_unknown_variant_exit_code
          COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:gemm_bench> -DEXPECTED=4 "-DARGS=-s ref --variant no_such_variant -q"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit_code.cmake)

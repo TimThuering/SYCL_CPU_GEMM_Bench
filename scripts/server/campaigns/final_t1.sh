@@ -1,8 +1,9 @@
 # Final single-core campaigns (paper numbers, SG2044, software stack llvm22): the base and the final configuration of
 # every flow in S1, S2 and S3 at one thread (taskset to core 0 plus the flow's own thread setting, flows.sh), N=1000
-# unpadded, 3 processes per configuration. Counterpart of the 64-thread finals (final.sh); the configurations are the
-# first and the last step of each flow in the paper figures. At one thread there are no thread start phases or
-# work-group count effects, so few iterations are enough (iterations take seconds, not milliseconds).
+# unpadded, 5 processes per configuration (3 were too few for the per-process levels of PoCL S1, F-S1-13). Counterpart
+# of the 64-thread finals (final.sh); the configurations are the first and the last step of each flow in the paper
+# figures. At one thread there are no thread start phases or work-group count effects, so few iterations are enough
+# (iterations take seconds, not milliseconds).
 # Results are sorted into data/final/ (tag "final").
 # Options (environment):
 #   PART    s1 | s2 | s2slow | s3   (s2slow: the two PoCL interchange base runs, one work-group, ~16 s per iteration)
@@ -12,9 +13,8 @@
 #   sbatch -p peak --nodelist=mc-peak-1 --time=04:00:00 --export=ALL,PART=s1 src/scripts/server/campaign.sbatch src/scripts/server/campaigns/final_t1.sh
 #   sbatch -p peak --nodelist=mc-peak-1 --time=01:00:00 --export=ALL,PILOT=1 src/scripts/server/campaign.sbatch src/scripts/server/campaigns/final_t1.sh
 #
-# Runtime estimate (from the 64-thread rates and LLVM-21 single-core runs, not yet measured on llvm22): S1 11 x ~4-10 s
-# per iteration, S2 10 x ~1.5 s, S2 slow 2 x ~16 s, S3 18 x ~0.6-20 s; ~1.2 h for all parts with REPS=3 (up to ~2.5 h),
-# ~15 min for the pilot.
+# Runtime (llvm22, measured with 3 processes on 2026-12-21 / 22: S1 28 min, S2 10, S2 slow 8, S3 29): ~2 h for all parts
+# with REPS=5, ~15 min for the pilot.
 s1=("omp_twin naive base" "acpp_omp_accel naive base" "acpp_omp_libonly naive base" "acpp_generic naive base"
     "acpp_pocl naive base" "opencl_pocl naive base" "dpcpp_pocl naive base"
     "dpcpp_native naive base" "dpcpp_native_novecz naive base"
@@ -34,7 +34,7 @@ s3+=("omp_twin regblock cols_vec4n_ext_j" "acpp_omp_accel regblock cols_vec4n_ex
      "acpp_omp_libonly regblock cols_vec4n_ext_j" "acpp_generic regblock cols_vec4n_ext_j"
      "acpp_pocl regblock cols_vec4n_ext_j" "opencl_pocl regblock vec4n_j" "dpcpp_pocl_fma regblock vec4n_j"
      "dpcpp_native_novecz_fma regblock cols_vec4n_j" "dpcpp_native regblock cols_t4x8")
-# Vecz flow: both candidates for its last S3 step (scalar tile; which one is faster depends on the init, F-S3-47)
+# Vecz flow: both candidates for its last S3 step (scalar tile; equal in steady state at 64 threads, F-S3-49)
 s3+=("dpcpp_native regblock fc_cols_novk_unroll_t4x8")
 if [ "${PILOT:-0}" = 1 ]; then
   CONFIGS=("${s1[@]}" "${s2[@]}" "${s2slow[@]}" "${s3[@]}")
@@ -49,8 +49,11 @@ else
     s3)     CONFIGS=("${s3[@]}");     GEMM_ARGS=(--warmup 2 --reps 5) ;;
     *) echo "final_t1.sh: PART must be s1, s2, s2slow or s3, or PILOT=1 (got '$PART')" >&2; exit 1 ;;
   esac
-  CAMPAIGN_TAG=final; CAMPAIGN_NAME=t1$PART; REPS=3
+  CAMPAIGN_TAG=final; CAMPAIGN_NAME=t1$PART; REPS=5
 fi
+# Same arena placement in every flow: page-aligned, also with PoCL's 128-byte aligned allocations (F-S3-51; at one
+# core worth ~2.5 % in S3); a run whose placement is not honored aborts
+GEMM_ARGS+=(--arena-offset 0 --require-alignment)
 STACK=llvm22
 SIZES=("1000 1000 1000")
 THREADS="1"

@@ -20,6 +20,9 @@ case $PART in
   *) echo "final_sizes.sh: PART must be n2000, n4000 or n8000 (got '$PART')" >&2; exit 1 ;;
 esac
 GEMM_ARGS+=(--ld-pad 8)
+# Same arena placement in every flow: page-aligned, also with PoCL's 128-byte aligned allocations (F-S3-51); a run
+# whose placement is not honored aborts
+GEMM_ARGS+=(--arena-offset 0 --require-alignment)
 CONFIGS=("omp_twin regblock cols_vec4n_ext_j" "acpp_omp_accel regblock cols_vec4n_ext_j"
          "acpp_omp_libonly regblock cols_vec4n_ext_j" "acpp_generic regblock cols_vec4n_ext_j"
          "acpp_pocl regblock cols_vec4n_ext_j" "opencl_pocl regblock vec4n_j" "dpcpp_pocl_fma regblock vec4n_j"

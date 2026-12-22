@@ -77,6 +77,9 @@ case $PART in
     GEMM_ARGS=(--warmup 50 --reps 50) ;;
   *) echo "final.sh: PART must be s1, s2, s2slow, s3 or s3native (got '$PART')" >&2; exit 1 ;;
 esac
+# Same arena placement in every flow: page-aligned, also with PoCL's 128-byte aligned allocations (F-S3-51); a run
+# whose placement is not honored aborts
+GEMM_ARGS+=(--arena-offset 0 --require-alignment)
 STACK=llvm22
 SIZES=("1000 1000 1000")
 THREADS="node"
