@@ -27,6 +27,11 @@ elseif(SYCL_IMPL STREQUAL "dpcpp")
   endif()
   set(_sycl_flags "-fsycl" "-fsycl-targets=${SYCL_TARGETS}")
   target_compile_definitions(bench_flags INTERFACE BENCH_SYCL=1 BENCH_IMPL_DPCPP=1)
+  # Native CPU with the Vecz vectorizer (on unless switched off): store order of the init kernels
+  # (src/backend_sycl/arena.cpp)
+  if(SYCL_TARGETS STREQUAL "native_cpu" AND NOT SYCL_EXTRA_FLAGS MATCHES "sycl-native-cpu-no-vecz")
+    target_compile_definitions(bench_flags INTERFACE BENCH_NATIVE_CPU_VECZ=1)
+  endif()
 
 elseif(SYCL_IMPL STREQUAL "none")
   if(NOT SYCL_TARGETS STREQUAL "")

@@ -24,6 +24,10 @@ constexpr std::size_t init_check_count = 32;  // random samples per matrix (plus
 //     with a plain range, DPC++ Native CPU runs one work-item per call (local size 1);
 //   - plain range in AdaptiveCpp library-only mode (BENCH_ACPP_LIBRARY_ONLY): it runs nd_range kernels on fibers,
 //     one work-item at a time, and plain ranges as a loop.
+// The store order inside a cache line matters as well: DPC++ Native CPU with Vecz (BENCH_NATIVE_CPU_VECZ) packs 8
+// work-items into 8 scalar stores, whose order depends on the compiled kernel. The matrix fill keeps its body inline
+// in the kernel lambda for this flow, which is compiled to stores in ascending address order; with the body in a
+// captured function, the stores of each line were ordered upper half first, and the lines stayed in the L3.
 #if !defined(BENCH_ACPP_LIBRARY_ONLY)
 constexpr std::size_t init_wg_cap = 1024;
 
@@ -37,6 +41,14 @@ std::size_t init_wg(const sycl::queue& q, std::size_t n) {
 void fill_matrix(sycl::queue& q, double* ptr, std::size_t rows, std::size_t cols, std::size_t ld,
                  MatrixId id, std::uint64_t seed) {
   const double nan = std::numeric_limits<double>::quiet_NaN();
+#if defined(BENCH_NATIVE_CPU_VECZ)
+  // One work-item per element, including the padding columns (j >= cols); work-group = (a piece of) one row
+  q.parallel_for(sycl::nd_range<2>{{rows, ld}, {1, init_wg(q, ld)}}, [=](sycl::nd_item<2> it) {
+    const std::size_t i = it.get_global_id(0);  // row
+    const std::size_t j = it.get_global_id(1);  // column (fastest-varying dimension)
+    ptr[i * ld + j] = (j < cols) ? gen_value(seed, id, i, j) : nan;
+  });
+#else
   // One work-item per element, including the padding columns (j >= cols)
   auto fill = [=](std::size_t i, std::size_t j) {  // i = row, j = column (fastest-varying dimension)
     ptr[i * ld + j] = (j < cols) ? gen_value(seed, id, i, j) : nan;
@@ -47,6 +59,7 @@ void fill_matrix(sycl::queue& q, double* ptr, std::size_t rows, std::size_t cols
   // work-group = (a piece of) one row
   q.parallel_for(sycl::nd_range<2>{{rows, ld}, {1, init_wg(q, ld)}},
                  [=](sycl::nd_item<2> it) { fill(it.get_global_id(0), it.get_global_id(1)); });
+#endif
 #endif
 }
 
