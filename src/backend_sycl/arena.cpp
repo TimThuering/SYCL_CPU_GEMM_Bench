@@ -16,34 +16,49 @@ namespace {
 
 constexpr std::size_t init_check_count = 32;  // random samples per matrix (plus corners)
 
-// The init kernels use explicit work-groups of consecutive elements (largest divisor <= init_wg_cap, capped at the
-// device maximum), so every implementation writes the arena in long runs of consecutive stores, like the OpenMP and
-// OpenCL drivers. With a plain range, Native CPU runs one work-item per call (local size 1) and writes element by
-// element; on SG2044 the data then stay in the L3, which speeds up the timed iterations of every stage.
+// The init kernels must write the arena in long runs of consecutive stores in every implementation, like the OpenMP
+// and OpenCL drivers: on SG2044, data written element by element (stores interleaved with other work) stay in the
+// L3, which speeds up the timed iterations of every stage. The launch that gives such runs depends on how the
+// implementation executes work-items:
+//   - explicit work-groups of consecutive elements (largest divisor <= init_wg_cap, capped at the device maximum):
+//     with a plain range, DPC++ Native CPU runs one work-item per call (local size 1);
+//   - plain range in AdaptiveCpp library-only mode (BENCH_ACPP_LIBRARY_ONLY): it runs nd_range kernels on fibers,
+//     one work-item at a time, and plain ranges as a loop.
+#if !defined(BENCH_ACPP_LIBRARY_ONLY)
 constexpr std::size_t init_wg_cap = 1024;
 
 std::size_t init_wg(const sycl::queue& q, std::size_t n) {
   const std::size_t dev_max = q.get_device().get_info<sycl::info::device::max_work_group_size>();
   return gemm::largest_divisor_at_most(n, std::min(init_wg_cap, dev_max));
 }
+#endif
 
 // rows x ld matrix: value function for col < cols, NaN in the row padding
 void fill_matrix(sycl::queue& q, double* ptr, std::size_t rows, std::size_t cols, std::size_t ld,
                  MatrixId id, std::uint64_t seed) {
   const double nan = std::numeric_limits<double>::quiet_NaN();
-  // One work-item per element, including the padding columns (j >= cols); work-group = (a piece of) one row
-  q.parallel_for(sycl::nd_range<2>{{rows, ld}, {1, init_wg(q, ld)}}, [=](sycl::nd_item<2> it) {
-    const std::size_t i = it.get_global_id(0);  // row
-    const std::size_t j = it.get_global_id(1);  // column (fastest-varying dimension)
+  // One work-item per element, including the padding columns (j >= cols)
+  auto fill = [=](std::size_t i, std::size_t j) {  // i = row, j = column (fastest-varying dimension)
     ptr[i * ld + j] = (j < cols) ? gen_value(seed, id, i, j) : nan;
-  });
+  };
+#if defined(BENCH_ACPP_LIBRARY_ONLY)
+  q.parallel_for(sycl::range<2>{rows, ld}, [=](sycl::id<2> idx) { fill(idx[0], idx[1]); });
+#else
+  // work-group = (a piece of) one row
+  q.parallel_for(sycl::nd_range<2>{{rows, ld}, {1, init_wg(q, ld)}},
+                 [=](sycl::nd_item<2> it) { fill(it.get_global_id(0), it.get_global_id(1)); });
+#endif
 }
 
 // count consecutive doubles set to NaN
 void fill_nan(sycl::queue& q, double* ptr, std::size_t count) {
   const double nan = std::numeric_limits<double>::quiet_NaN();
+#if defined(BENCH_ACPP_LIBRARY_ONLY)
+  q.parallel_for(sycl::range<1>{count}, [=](sycl::id<1> idx) { ptr[idx[0]] = nan; });
+#else
   q.parallel_for(sycl::nd_range<1>{count, init_wg(q, count)},
                  [=](sycl::nd_item<1> it) { ptr[it.get_global_id(0)] = nan; });
+#endif
 }
 
 } // namespace

@@ -35,7 +35,8 @@ gemm_bench --help | --version | --list-stages | --list-devices
 ```
 
 Sequence: allocation (one page-aligned arena), parallel initialization (OpenMP loop, OpenCL kernel, SYCL kernels with
-explicit work-groups of up to 1024 consecutive elements), 1 cold + W warmup + R timed
+explicit work-groups of up to 1024 consecutive elements; plain range in AdaptiveCpp library-only mode, which runs
+nd_range kernels on fibers), 1 cold + W warmup + R timed
 iterations (`std::chrono::steady_clock`, submit + wait), verification against a host reference,
 JSON to `-o` or stdout. Exit codes: 0 OK, 1 VERIFY_FAIL, 2 usage error, 3 ERROR, 4 UNSUPPORTED.
 Fields: `docs/json_schema.md`. Kernel variants (`--variant`, default `base` = the apples-to-apples kernels): `docs/variants.md`. Building single flows by hand and the tests: `docs/building.md`.

@@ -34,6 +34,8 @@ s3+=("omp_twin regblock cols_vec4n_ext_j" "acpp_omp_accel regblock cols_vec4n_ex
      "acpp_omp_libonly regblock cols_vec4n_ext_j" "acpp_generic regblock cols_vec4n_ext_j"
      "acpp_pocl regblock cols_vec4n_ext_j" "opencl_pocl regblock vec4n_j" "dpcpp_pocl_fma regblock vec4n_j"
      "dpcpp_native_novecz_fma regblock cols_vec4n_j" "dpcpp_native regblock cols_t4x8")
+# Vecz flow: both candidates for its last S3 step (scalar tile; which one is faster depends on the init, F-S3-47)
+s3+=("dpcpp_native regblock fc_cols_novk_unroll_t4x8")
 if [ "${PILOT:-0}" = 1 ]; then
   CONFIGS=("${s1[@]}" "${s2[@]}" "${s2slow[@]}" "${s3[@]}")
   GEMM_ARGS=(--warmup 0 --reps 1)
